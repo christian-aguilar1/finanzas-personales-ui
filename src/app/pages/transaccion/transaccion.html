@@ -77,7 +77,11 @@
           <label>Monto:</label>
           <input appMonto formControlName="monto" placeholder="Ej: 50.000"
                  [ngClass]="{'invalid': transaccionForm.get('monto')?.invalid && transaccionForm.get('monto')?.touched}" />
-          @if (transaccionForm.get('monto')?.invalid && transaccionForm.get('monto')?.touched) {
+          @if (transaccionForm.get('monto')?.hasError('superaPendiente')) {
+            <div class="error">
+              Supera lo pendiente de los préstamos marcados ({{ pendienteDisponible | number:'1.0-0' }}).
+            </div>
+          } @else if (transaccionForm.get('monto')?.invalid && transaccionForm.get('monto')?.touched) {
             <div class="error">
               Ingresa un monto válido.
             </div>
@@ -122,15 +126,32 @@
         </div>
 
         @if (esPrestamo && prestamosParaDevolver.length) {
-          <div class="form-group descripcion-full">
-            <label for="prestamoOrigenId">{{ esPrestamoEgreso ? '¿Estás devolviendo un préstamo que te hicieron?' : '¿Qué préstamo te devolvieron?' }}</label>
-            <select id="prestamoOrigenId" formControlName="prestamoOrigenId">
-              <option value="">{{ esPrestamoEgreso ? 'No, es un préstamo que estoy haciendo' : 'Ninguno, es un préstamo que me hicieron' }}</option>
-              @for (prestamo of prestamosParaDevolver; track prestamo.transaccionId) {
-                <option [value]="prestamo.transaccionId">{{ prestamo.persona }} — pendiente {{ prestamo.pendiente | number:'1.0-0' }}</option>
-              }
-            </select>
-          </div>
+          <fieldset class="form-group descripcion-full prestamos-devolver">
+            <legend>{{ esPrestamoEgreso ? '¿Estás devolviendo préstamos que te hicieron?' : '¿Qué préstamos te devolvieron?' }}</legend>
+            <small>
+              Marca los que salda este pago; se aplica del más antiguo al más nuevo.
+              {{ esPrestamoEgreso ? 'Sin marcar ninguno, es un préstamo que estás haciendo.' : 'Sin marcar ninguno, es un préstamo que te hicieron.' }}
+            </small>
+            @for (prestamo of prestamosParaDevolver; track prestamo.transaccionId) {
+              <label class="prestamo-opcion">
+                <input type="checkbox" [checked]="prestamoMarcado(prestamo.transaccionId)"
+                       (change)="alternarPrestamo(prestamo.transaccionId, $any($event.target).checked)" />
+                {{ prestamo.persona }} · {{ prestamo.fechaPrestamo | date:'dd/MM/yyyy' }} · prestado {{ prestamo.monto | number:'1.0-0' }}
+                — pendiente {{ prestamo.pendiente | number:'1.0-0' }}
+              </label>
+            }
+            @if (repartoPrevisto.length) {
+              <ul class="reparto">
+                @for (linea of repartoPrevisto; track linea.prestamo.transaccionId) {
+                  <li>
+                    {{ linea.prestamo.persona }} {{ linea.prestamo.fechaPrestamo | date:'dd/MM' }}:
+                    abonas {{ linea.abono | number:'1.0-0' }}
+                    {{ linea.quedaPendiente > 0 ? '(quedan ' + (linea.quedaPendiente | number:'1.0-0') + ')' : '(saldado)' }}
+                  </li>
+                }
+              </ul>
+            }
+          </fieldset>
         }
         @if (esPrestamoNuevo) {
           <div class="form-group">
@@ -247,7 +268,7 @@
                 } @else if (transaccionForm.get('prestamoMontoDevuelto')?.hasError('superaTotalPlan')) {
                   <div class="error">No puede ser mayor que el total que pagas en cuotas.</div>
                 } @else if (transaccionForm.get('prestamoMontoDevuelto')?.hasError('superaPendiente')) {
-                  <div class="error">No puede ser mayor que lo pendiente del préstamo ({{ pendienteDisponible | number:'1.0-0' }}).</div>
+                  <div class="error">No puede ser mayor que lo pendiente de los préstamos marcados ({{ pendienteDisponible | number:'1.0-0' }}).</div>
                 }
               }
             </div>
