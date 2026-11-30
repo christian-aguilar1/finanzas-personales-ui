@@ -39,7 +39,13 @@ export interface Transaccion {
   prestamoOrigenIds?: number[] | null;
   prestamoMontoDevuelto?: number | null;
   categoriaCodigoSistema?: string | null;
+  /** false: no cuenta en los ingresos ni egresos del mes, pero sí mueve el saldo. */
+  incluirEnTotales?: boolean;
 }
+
+/** Las transacciones antiguas no traen el campo: se cuentan en los totales. */
+export const cuentaEnTotales = (t: Pick<Transaccion, 'incluirEnTotales'>): boolean =>
+  t.incluirEnTotales !== false;
 
 /**
  * El pago de la tarjeta de crédito no es un ingreso ni un gasto del mes: las compras que paga ya
@@ -71,6 +77,8 @@ export interface TransaccionRequest {
   /** Préstamos que salda la devolución; lo devuelto se reparte del más antiguo al más nuevo. */
   prestamoOrigenIds?: number[] | null;
   prestamoMontoDevuelto?: number | null;
+  /** false la deja fuera de los ingresos y egresos del mes; si se omite, cuenta. */
+  incluirEnTotales?: boolean;
 }
 
 export type CrearTransaccionRequest = TransaccionRequest;
@@ -118,12 +126,15 @@ export interface ProyeccionTransaccion {
   cuotaActual?: number | null;
   totalCuotas?: number | null;
   transaccionId?: number | null;
+  incluirEnTotales?: boolean;
 }
 
 export interface Proyeccion {
   periodo: string;
   ingresoTotal: number;
   egresoTotal: number;
+  /** Neto de lo marcado fuera de los totales: no es ingreso ni gasto, pero mueve el saldo. */
+  netoFueraDeTotales?: number;
   total: number;
   saldoInicio?: number;
   ingresosPorCategoria: ProyeccionCategoria[];

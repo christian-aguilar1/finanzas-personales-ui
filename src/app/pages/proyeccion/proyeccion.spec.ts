@@ -262,8 +262,29 @@ describe('ProyeccionComponent', () => {
     expect(agregarTransaccion).toHaveBeenCalledWith(jasmine.objectContaining({
       cuentaId: 7, categoriaId: 8, subcategoriaId: 9, comercioId: 10, medio: 'CREDITO',
       periodoFacturacion: jasmine.any(String), fecha: jasmine.any(String), totalCuotas: 3,
-      cuotaActual: 2, esRecurrente: true, nombreRecurrente: 'Compra mensual',
+      esRecurrente: true, nombreRecurrente: 'Compra mensual', incluirEnTotales: true,
     }));
+  });
+
+  it('registra la cuota y el período del mes proyectado, no los de la última cuota registrada', () => {
+    component.mes = 12;
+    component.anio = 2026;
+    const proyectada = {
+      ...mockProyeccion.transacciones[1], cuentaId: 7, medio: 'CREDITO',
+      cuota: '6/6', totalCuotas: 6, cuotaActual: 5,
+    };
+
+    component.registrarProyectada(proyectada);
+
+    expect(agregarTransaccion).toHaveBeenCalledWith(jasmine.objectContaining({
+      periodoFacturacion: '2026-12', cuotaActual: 6, totalCuotas: 6,
+    }));
+  });
+
+  it('suma al saldo lo marcado fuera de los totales', () => {
+    const proyeccion = { ...mockProyeccion, saldoInicio: 100, ingresoTotal: 50, egresoTotal: 20, netoFueraDeTotales: -30 };
+
+    expect(component.obtenerBalanceBase(proyeccion)).toBe(100);
   });
 
   it('omite y puede reintegrar una ocurrencia recurrente del periodo seleccionado', () => {

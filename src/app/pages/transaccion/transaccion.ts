@@ -82,6 +82,7 @@ export class TransaccionComponent implements OnInit {
       esCompraCuotas: [false],
       cuotaActual: [null],
       totalCuotas: [null],
+      incluirEnTotales: [true],
       descripcion: ['']
     }, {
       validators: [this.validarRelacionCuotas()]
@@ -202,6 +203,7 @@ export class TransaccionComponent implements OnInit {
       medio: this.obtenerMedioPago(form.cuenta, esCompraCuotas),
       totalCuotas: esCompraCuotas ? Number(form.totalCuotas) : null,
       cuotaActual: esCompraCuotas ? Number(form.cuotaActual) : null,
+      incluirEnTotales: form.incluirEnTotales !== false,
       tagIds: [],
       prestamoPersona: this.esPrestamoNuevo ? form.prestamoPersona?.trim() : null,
       prestamoFechaDevolucion: this.esPrestamoNuevo ? form.prestamoFechaDevolucion : null,
@@ -532,6 +534,7 @@ export class TransaccionComponent implements OnInit {
       esCompraCuotas,
       cuotaActual: transaccion.cuotaActual ?? null,
       totalCuotas: transaccion.totalCuotas ?? null,
+      incluirEnTotales: transaccion.incluirEnTotales !== false,
       descripcion: transaccion.descripcion ?? '',
       prestamoPersona: transaccion.prestamoPersona ?? '',
       prestamoFechaDevolucion: transaccion.prestamoFechaDevolucion ?? '',

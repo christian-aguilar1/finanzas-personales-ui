@@ -156,7 +156,7 @@
               <tbody>
                 @for (item of obtenerTransacciones(); track $index) {
                   <tr [class.ingreso]="item.tipo === 'INGRESO'" [class.egreso]="item.tipo === 'EGRESO'">
-                    <td>{{ item.descripcion || 'Sin descripción' }}</td>
+                    <td>{{ item.descripcion || 'Sin descripción' }}@if (item.incluirEnTotales === false) { <small title="No cuenta en ingresos ni egresos del mes; sí en el saldo"> (fuera de totales)</small> }</td>
                     <td>{{ item.cuenta || 'Sin cuenta' }}</td>
                     <td>{{ item.categoria }}</td>
                     <td>{{ formatearCuota(item.cuota) }}</td>
