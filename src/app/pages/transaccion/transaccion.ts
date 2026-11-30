@@ -40,6 +40,8 @@ export class TransaccionComponent implements OnInit {
   prestamos: Prestamo[] = [];
   /** Monto devuelto que tenía la transacción al abrirla para editar. */
   private montoDevueltoOriginal: number | null = null;
+  /** Monto que tenía la transacción al abrirla para editar. */
+  private montoOriginal = 0;
   buscarCategoria = '';
   selectorCategoriasAbierto = false;
   cuentas: Cuenta[] = [];
@@ -67,11 +69,11 @@ export class TransaccionComponent implements OnInit {
       fecha: [new Date().toISOString().split('T')[0], Validators.required],
       periodoFacturacion: [this.obtenerPeriodoFacturacionActual(), Validators.required],
       cuenta: ['', Validators.required],
-      monto: [null, [Validators.required, Validators.min(1)]],
+      monto: [null, [Validators.required, Validators.min(1), this.validarMontoDevolucion()]],
       categoria: ['', Validators.required],
       prestamoPersona: [''],
       prestamoFechaDevolucion: [''],
-      prestamoOrigenId: [''],
+      prestamoOrigenIds: [[] as number[]],
       prestamoMontoDevuelto: [null as number | null, [this.validarMontoDevuelto()]],
       comercio: [''],
       esRecurrente: [false],
@@ -106,14 +108,19 @@ export class TransaccionComponent implements OnInit {
       this.actualizarValidacionesCuotas();
     });
     this.transaccionForm.get('categoria')?.valueChanges.subscribe(() => this.actualizarValidacionesPrestamo());
-    this.transaccionForm.get('prestamoOrigenId')?.valueChanges.subscribe(() => this.actualizarValidacionesPrestamo());
+    this.transaccionForm.get('prestamoOrigenIds')?.valueChanges.subscribe(() => {
+      this.actualizarValidacionesPrestamo();
+      this.transaccionForm.get('monto')?.updateValueAndValidity({emitEvent: false});
+    });
     // El monto devuelto depende del préstamo elegido y de las cuotas: revalidarlo cuando cambian.
-    for (const campo of ['categoria', 'prestamoOrigenId', 'esCompraCuotas', 'monto', 'totalCuotas']) {
-      this.transaccionForm.get(campo)?.valueChanges.subscribe(() =>
-        this.transaccionForm.get('prestamoMontoDevuelto')?.updateValueAndValidity({emitEvent: false}));
+    for (const campo of ['categoria', 'prestamoOrigenIds', 'esCompraCuotas', 'monto', 'totalCuotas']) {
+      this.transaccionForm.get(campo)?.valueChanges.subscribe(() => {
+        this.transaccionForm.get('prestamoMontoDevuelto')?.updateValueAndValidity({emitEvent: false});
+        if (campo !== 'monto') this.transaccionForm.get('monto')?.updateValueAndValidity({emitEvent: false});
+      });
     }
     this.transaccionForm.get('tipo')?.valueChanges.subscribe(() => {
-      this.transaccionForm.patchValue({ categoria: '', prestamoOrigenId: '' });
+      this.transaccionForm.patchValue({ categoria: '', prestamoOrigenIds: [] });
       this.actualizarValidacionesPrestamo();
     });
 
@@ -198,7 +205,8 @@ export class TransaccionComponent implements OnInit {
       tagIds: [],
       prestamoPersona: this.esPrestamoNuevo ? form.prestamoPersona?.trim() : null,
       prestamoFechaDevolucion: this.esPrestamoNuevo ? form.prestamoFechaDevolucion : null,
-      prestamoOrigenId: this.esPrestamo && form.prestamoOrigenId ? Number(form.prestamoOrigenId) : null,
+      prestamoOrigenId: this.esPrestamo ? this.prestamosSeleccionados[0]?.transaccionId ?? null : null,
+      prestamoOrigenIds: this.esPrestamo ? this.prestamosSeleccionados.map(p => p.transaccionId) : [],
       prestamoMontoDevuelto: this.esDevolucionEnCuotas ? Number(form.prestamoMontoDevuelto) : null
     };
 
@@ -298,20 +306,60 @@ export class TransaccionComponent implements OnInit {
     return this.esPrestamoEgreso || this.esPrestamoIngreso;
   }
 
-  /** Sin un préstamo de origen seleccionado, la transacción es un préstamo nuevo (otorgado o recibido). */
+  /** Sin préstamos de origen seleccionados, la transacción es un préstamo nuevo (otorgado o recibido). */
   get esPrestamoNuevo(): boolean {
-    return this.esPrestamo && !this.transaccionForm.get('prestamoOrigenId')?.value;
+    return this.esPrestamo && this.idsSeleccionados.length === 0;
   }
 
-  get prestamoSeleccionadoId(): number {
-    return Number(this.transaccionForm.get('prestamoOrigenId')?.value);
+  private get idsSeleccionados(): number[] {
+    const valor = this.transaccionForm.get('prestamoOrigenIds')?.value;
+    return Array.isArray(valor) ? valor.map(Number) : [];
   }
 
-  /** Un egreso devuelve un préstamo que te hicieron; un ingreso, uno que hiciste tú. */
+  prestamoMarcado(id: number): boolean {
+    return this.idsSeleccionados.includes(id);
+  }
+
+  alternarPrestamo(id: number, marcado: boolean): void {
+    const ids = this.idsSeleccionados.filter(i => i !== id);
+    this.transaccionForm.get('prestamoOrigenIds')?.setValue(marcado ? [...ids, id] : ids);
+  }
+
+  /** Un egreso devuelve un préstamo que te hicieron; un ingreso, uno que hiciste tú. Del más antiguo al más nuevo. */
   get prestamosParaDevolver(): Prestamo[] {
     const tipo = this.esPrestamoEgreso ? 'RECIBIDO' : 'OTORGADO';
-    return this.prestamos.filter(p => p.tipo === tipo
-      && (p.pendiente > 0 || p.transaccionId === this.prestamoSeleccionadoId));
+    return this.prestamos
+      .filter(p => p.tipo === tipo && (p.pendiente > 0 || this.prestamoMarcado(p.transaccionId)))
+      .sort(TransaccionComponent.porAntiguedad);
+  }
+
+  /** Los préstamos marcados, del más antiguo al más nuevo: en ese orden se reparte lo devuelto. */
+  get prestamosSeleccionados(): Prestamo[] {
+    return this.prestamos.filter(p => this.prestamoMarcado(p.transaccionId)).sort(TransaccionComponent.porAntiguedad);
+  }
+
+  private static porAntiguedad(a: Prestamo, b: Prestamo): number {
+    return a.fechaPrestamo.localeCompare(b.fechaPrestamo) || a.transaccionId - b.transaccionId;
+  }
+
+  /** Lo que esta devolución salda de los préstamos: el monto, o lo indicado si se paga en cuotas. */
+  private get montoADevolver(): number {
+    const campo = this.esDevolucionEnCuotas ? 'prestamoMontoDevuelto' : 'monto';
+    return Number(this.transaccionForm.get(campo)?.value) || 0;
+  }
+
+  /**
+   * Cómo se reparte lo devuelto entre los préstamos marcados, del más antiguo al más nuevo.
+   * Al editar no se muestra: lo pendiente que informa el servidor ya descuenta esta misma devolución.
+   */
+  get repartoPrevisto(): Array<{ prestamo: Prestamo; abono: number; quedaPendiente: number }> {
+    if (this.modoEdicion || this.prestamosSeleccionados.length < 2) return [];
+    let restante = this.montoADevolver;
+    return this.prestamosSeleccionados.map(prestamo => {
+      const abono = Math.max(0, Math.min(restante, Number(prestamo.pendiente)));
+      restante -= abono;
+      return { prestamo, abono, quedaPendiente: Number(prestamo.pendiente) - abono };
+    });
   }
 
   get categoriasPadreFiltradas(): Categoria[] {
@@ -340,7 +388,7 @@ export class TransaccionComponent implements OnInit {
   private actualizarValidacionesPrestamo(): void {
     const persona = this.transaccionForm.get('prestamoPersona')!;
     const fecha = this.transaccionForm.get('prestamoFechaDevolucion')!;
-    if (!this.esPrestamo) this.transaccionForm.get('prestamoOrigenId')?.setValue('', {emitEvent: false});
+    if (!this.esPrestamo) this.transaccionForm.get('prestamoOrigenIds')?.setValue([], {emitEvent: false});
     persona.setValidators(this.esPrestamoNuevo ? [Validators.required, Validators.maxLength(120)] : []);
     fecha.setValidators(this.esPrestamoNuevo ? [Validators.required] : []);
     if (!this.esPrestamoNuevo) {
@@ -366,10 +414,23 @@ export class TransaccionComponent implements OnInit {
 
   /** Saldo que esta devolución puede cubrir; al editar se suma lo que ella misma ya devolvía. */
   get pendienteDisponible(): number | null {
-    const prestamo = this.prestamos.find(p => p.transaccionId === this.prestamoSeleccionadoId);
-    if (!prestamo) return null;
-    if (this.modoEdicion && this.montoDevueltoOriginal === null) return null;
-    return Number(prestamo.pendiente) + (this.modoEdicion ? this.montoDevueltoOriginal ?? 0 : 0);
+    const seleccionados = this.prestamosSeleccionados;
+    if (!seleccionados.length) return null;
+    const pendiente = seleccionados.reduce((total, p) => total + Number(p.pendiente), 0);
+    if (!this.modoEdicion) return pendiente;
+    if (this.esDevolucionEnCuotas) {
+      return this.montoDevueltoOriginal === null ? null : pendiente + this.montoDevueltoOriginal;
+    }
+    return pendiente + this.montoOriginal;
+  }
+
+  /** Una devolución directa no puede superar lo pendiente de los préstamos marcados. */
+  private validarMontoDevolucion(): ValidatorFn {
+    return control => {
+      if (!this.transaccionForm || !this.esPrestamo || this.esPrestamoNuevo || this.esDevolucionEnCuotas) return null;
+      const disponible = this.pendienteDisponible;
+      return disponible !== null && Number(control.value) > disponible ? { superaPendiente: true } : null;
+    };
   }
 
   private validarMontoDevuelto(): ValidatorFn {
@@ -453,6 +514,7 @@ export class TransaccionComponent implements OnInit {
 
   private cargarTransaccionEnFormulario(transaccion: Transaccion): void {
     this.montoDevueltoOriginal = transaccion.prestamoMontoDevuelto ?? null;
+    this.montoOriginal = Number(transaccion.monto) || 0;
     const periodoFacturacion = transaccion.periodoFacturacion ?? this.obtenerPeriodoFacturacionActual();
     const esCompraCuotas = transaccion.totalCuotas != null || transaccion.cuotaActual != null;
 
@@ -473,7 +535,9 @@ export class TransaccionComponent implements OnInit {
       descripcion: transaccion.descripcion ?? '',
       prestamoPersona: transaccion.prestamoPersona ?? '',
       prestamoFechaDevolucion: transaccion.prestamoFechaDevolucion ?? '',
-      prestamoOrigenId: transaccion.prestamoOrigenId ?? '',
+      prestamoOrigenIds: transaccion.prestamoOrigenIds?.length
+        ? transaccion.prestamoOrigenIds
+        : transaccion.prestamoOrigenId ? [transaccion.prestamoOrigenId] : [],
       prestamoMontoDevuelto: transaccion.prestamoMontoDevuelto ?? null
     });
 

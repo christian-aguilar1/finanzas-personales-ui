@@ -108,7 +108,7 @@ describe('Transaccion', () => {
       fechaDevolucion: '2026-12-01', monto: 500000, devuelto: 0, pendiente: 500000,
     }];
     component.transaccionForm.patchValue({
-      cuenta: 1, monto: 45000, categoria: 8, prestamoOrigenId: 50,
+      cuenta: 1, monto: 45000, categoria: 8, prestamoOrigenIds: [50],
       esCompraCuotas: true, cuotaActual: 1, totalCuotas: 12,
     });
     const montoDevuelto = component.transaccionForm.get('prestamoMontoDevuelto')!;
@@ -122,8 +122,40 @@ describe('Transaccion', () => {
 
     component.guardar();
     expect(agregarTransaccion.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
-      prestamoOrigenId: 50, totalCuotas: 12, prestamoMontoDevuelto: 460000,
+      prestamoOrigenId: 50, prestamoOrigenIds: [50], totalCuotas: 12, prestamoMontoDevuelto: 460000,
     }));
+  });
+
+  it('reparte una devolución entre varios préstamos, del más antiguo al más nuevo', () => {
+    component.categorias = [
+      { id: 8, nombre: 'Préstamo', tipo: 'EGRESO', parentId: null, codigoSistema: 'PRESTAMO_EGRESO' },
+    ];
+    component.prestamos = [
+      { transaccionId: 61, tipo: 'RECIBIDO', persona: 'Alan', fechaPrestamo: '2026-11-10',
+        fechaDevolucion: null, monto: 50, devuelto: 0, pendiente: 50 },
+      { transaccionId: 60, tipo: 'RECIBIDO', persona: 'Alan', fechaPrestamo: '2026-11-01',
+        fechaDevolucion: null, monto: 100, devuelto: 0, pendiente: 100 },
+    ];
+    component.transaccionForm.patchValue({ cuenta: 1, monto: 120, categoria: 8 });
+    expect(component.prestamosParaDevolver.map(p => p.transaccionId)).toEqual([60, 61]);
+    component.alternarPrestamo(61, true);
+    component.alternarPrestamo(60, true);
+    expect(component.esPrestamoNuevo).toBeFalse();
+    expect(component.repartoPrevisto.map(l => [l.abono, l.quedaPendiente])).toEqual([[100, 0], [20, 30]]);
+
+    component.transaccionForm.patchValue({ monto: 151 });
+    expect(component.transaccionForm.get('monto')?.hasError('superaPendiente')).toBeTrue();
+    component.transaccionForm.patchValue({ monto: 120 });
+    expect(component.transaccionForm.get('monto')?.valid).toBeTrue();
+
+    component.guardar();
+    expect(agregarTransaccion.calls.mostRecent().args[0]).toEqual(jasmine.objectContaining({
+      prestamoOrigenId: 60, prestamoOrigenIds: [60, 61], prestamoPersona: null,
+    }));
+
+    component.alternarPrestamo(60, false);
+    component.alternarPrestamo(61, false);
+    expect(component.esPrestamoNuevo).toBeTrue();
   });
 
   it('sugiere por prefijo ignorando mayúsculas y tildes', () => {
