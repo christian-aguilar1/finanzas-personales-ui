@@ -1,7 +1,7 @@
-import { Component } from '@angular/core';
+import { Component, LOCALE_ID } from '@angular/core';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { FormControl, ReactiveFormsModule } from '@angular/forms';
-import { MontoInputDirective, separadoresDelNavegador } from './monto-input.directive';
+import { MontoInputDirective, separadoresDe } from './monto-input.directive';
 
 @Component({
   standalone: true,
@@ -18,7 +18,9 @@ describe('MontoInputDirective', () => {
   let host: HostComponent;
   let input: HTMLInputElement;
   let inputEntero: HTMLInputElement;
-  const { miles, decimal } = separadoresDelNavegador();
+  // La app está en español: punto para miles y coma para decimales, sin importar el navegador.
+  const miles = '.';
+  const decimal = ',';
 
   const escribir = (elemento: HTMLInputElement, texto: string) => {
     elemento.value = texto;
@@ -26,15 +28,19 @@ describe('MontoInputDirective', () => {
   };
 
   beforeEach(() => {
-    fixture = TestBed.configureTestingModule({ imports: [HostComponent] }).createComponent(HostComponent);
+    fixture = TestBed.configureTestingModule({
+      imports: [HostComponent],
+      providers: [{ provide: LOCALE_ID, useValue: 'es' }],
+    }).createComponent(HostComponent);
     host = fixture.componentInstance;
     fixture.detectChanges();
     [input, inputEntero] = Array.from(fixture.nativeElement.querySelectorAll('input'));
   });
 
   it('detecta los separadores según el idioma y región', () => {
-    expect(separadoresDelNavegador('es-CL')).toEqual({ miles: '.', decimal: ',' });
-    expect(separadoresDelNavegador('en-US')).toEqual({ miles: ',', decimal: '.' });
+    expect(separadoresDe('es')).toEqual({ miles: '.', decimal: ',' });
+    expect(separadoresDe('es-CL')).toEqual({ miles: '.', decimal: ',' });
+    expect(separadoresDe('en-US')).toEqual({ miles: ',', decimal: '.' });
   });
 
   it('agrega el separador de miles al escribir y entrega un número al formulario', () => {
