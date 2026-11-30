@@ -128,7 +128,9 @@ export class ProyeccionComponent implements OnInit {
   }
 
   obtenerBalanceBase(proyeccion: Proyeccion): number {
-    return Number(proyeccion.saldoInicio ?? 0) + Number(proyeccion.ingresoTotal) - Number(proyeccion.egresoTotal);
+    // Lo marcado fuera de los totales no es ingreso ni gasto, pero sí mueve el saldo.
+    return Number(proyeccion.saldoInicio ?? 0) + Number(proyeccion.ingresoTotal) - Number(proyeccion.egresoTotal)
+      + Number(proyeccion.netoFueraDeTotales ?? 0);
   }
 
   obtenerEtiquetaMes(periodo: string): string {
@@ -144,11 +146,13 @@ export class ProyeccionComponent implements OnInit {
     this.guardandoProyeccion = item;
     this.avisoRegistro = '';
     const fecha = this.fechaHoy();
+    // Se registra la ocurrencia del mes que se está mirando, no la del mes de hoy: en una compra
+    // en cuotas, la cuota y el período son los que muestra la fila (ej. 6/6 en diciembre).
     const request: TransaccionRequest = {
       cuentaId: item.cuentaId,
       tipo: item.tipo,
       fecha,
-      periodoFacturacion: this.periodoActual(),
+      periodoFacturacion: this.obtenerPeriodo(),
       monto: item.monto,
       categoriaId: item.categoriaId ?? null,
       subcategoriaId: item.subcategoriaId ?? null,
@@ -159,13 +163,14 @@ export class ProyeccionComponent implements OnInit {
       nombreRecurrente: item.nombreRecurrente ?? null,
       frecuenciaRecurrencia: item.frecuenciaRecurrencia ?? null,
       totalCuotas: item.totalCuotas ?? null,
-      cuotaActual: item.totalCuotas ? item.cuotaActual ?? 1 : null,
+      cuotaActual: item.totalCuotas ? this.cuotaProyectada(item) : null,
+      incluirEnTotales: item.incluirEnTotales !== false,
       tagIds: [],
     };
     this.transaccionService.agregarTransaccion(request).subscribe({
       next: () => {
         this.guardandoProyeccion = null;
-        this.avisoRegistro = 'Transacción registrada con la fecha y el período actuales.';
+        this.avisoRegistro = `Transacción registrada con fecha de hoy en el período ${this.obtenerEtiquetaPeriodo()}.`;
         this.cargarProyeccion();
       },
       error: () => {
@@ -244,7 +249,11 @@ export class ProyeccionComponent implements OnInit {
     return `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}-${String(fecha.getDate()).padStart(2, '0')}`;
   }
 
-  private periodoActual(): string { return this.fechaHoy().slice(0, 7); }
+  /** La cuota del período proyectado viene en `cuota` ("6/6"); `cuotaActual` es la de la última fila registrada. */
+  private cuotaProyectada(item: ProyeccionTransaccion): number {
+    const proyectada = Number(item.cuota?.split('/')[0]);
+    return Number.isInteger(proyectada) && proyectada > 0 ? proyectada : item.cuotaActual ?? 1;
+  }
 
   esPeriodoDisponible(): boolean {
     return this.obtenerPeriodo() >= this.obtenerPeriodoActual();
