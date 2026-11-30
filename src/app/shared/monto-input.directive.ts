@@ -1,8 +1,8 @@
-import { Directive, ElementRef, HostListener, Input, forwardRef } from '@angular/core';
+import { Directive, ElementRef, HostListener, Input, LOCALE_ID, forwardRef, inject } from '@angular/core';
 import { ControlValueAccessor, NG_VALUE_ACCESSOR } from '@angular/forms';
 
-/** Separadores de miles y decimales del idioma y región del navegador (es-CL: "1.234,5"; en-US: "1,234.5"). */
-export function separadoresDelNavegador(locale = navigator.languages?.[0] ?? navigator.language): {
+/** Separadores de miles y decimales de un idioma (es: "12.345,6"; en-US: "12,345.6"). */
+export function separadoresDe(locale: string): {
   miles: string;
   decimal: string;
 } {
@@ -15,7 +15,8 @@ export function separadoresDelNavegador(locale = navigator.languages?.[0] ?? nav
 
 /**
  * Input de monto con separador de miles mientras se escribe. El control (reactivo o ngModel)
- * recibe un number, o null si está vacío; el texto visible usa los separadores del navegador.
+ * recibe un number, o null si está vacío; el texto visible usa los separadores del idioma de la
+ * app (LOCALE_ID), no los del navegador, para que coincida con los montos que muestran los pipes.
  * Uso: <input appMonto formControlName="monto"> o <input appMonto [(ngModel)]="monto">.
  */
 @Directive({
@@ -28,7 +29,7 @@ export class MontoInputDirective implements ControlValueAccessor {
   /** Máximo de decimales permitidos; 0 para solo enteros. */
   @Input() montoDecimales = 2;
 
-  private readonly separadores = separadoresDelNavegador();
+  private readonly separadores = separadoresDe(inject(LOCALE_ID));
   private onChange: (valor: number | null) => void = () => {};
   private onTouched: () => void = () => {};
 
@@ -80,7 +81,7 @@ export class MontoInputDirective implements ControlValueAccessor {
     this.onTouched();
   }
 
-  /** Interpreta el texto con los separadores del navegador y lo reformatea. */
+  /** Interpreta el texto con los separadores del idioma de la app y lo reformatea. */
   private normalizar(texto: string): { visible: string; valor: number | null } {
     const { decimal } = this.separadores;
     const negativo = texto.trim().startsWith('-');
