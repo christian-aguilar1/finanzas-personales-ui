@@ -1,0 +1,147 @@
+<div class="importar-page">
+  <section class="tarjeta">
+    <header class="encabezado">
+      <div>
+        <h2>Importar movimientos desde un archivo</h2>
+        <p>Sube una cartola, un estado de cuenta o una planilla. La IA propone los movimientos y tú los revisas antes de guardar.</p>
+      </div>
+      <a routerLink="/transacciones" class="btn btn-secundario">Volver</a>
+    </header>
+
+    @if (error) {
+      <p class="estado-error" role="alert">{{ error }}</p>
+    }
+
+    @if (paso === 'SUBIR') {
+      <label
+        class="zona-archivo"
+        [class.activa]="arrastrando"
+        (dragover)="arrastrarSobre($event)"
+        (dragleave)="arrastrando = false"
+        (drop)="soltarArchivo($event)"
+      >
+        <span class="material-icons" aria-hidden="true">upload_file</span>
+        @if (archivo) {
+          <strong>{{ archivo.name }}</strong>
+          <small>{{ (archivo.size / 1024) | number: '1.0-0' }} KB · haz clic para cambiarlo</small>
+        } @else {
+          <strong>Arrastra el archivo aquí o haz clic para elegirlo</strong>
+          <small>PDF, Excel, CSV o imagen · máximo 10 MB</small>
+        }
+        <input type="file" [accept]="formatos" (change)="seleccionarArchivo($event)" />
+      </label>
+      <p class="aviso">El archivo y tus cuentas y categorías se envían a Claude (Anthropic) solo para este análisis.</p>
+      <div class="acciones">
+        <button type="button" class="btn btn-principal" [disabled]="!archivo" (click)="analizar()">Analizar archivo</button>
+      </div>
+    }
+
+    @if (paso === 'ANALIZANDO') {
+      <div class="analizando" aria-live="polite">
+        <span class="spinner" aria-hidden="true"></span>
+        <p>Analizando <strong>{{ archivo?.name }}</strong>… puede tardar hasta un par de minutos.</p>
+        <button type="button" class="btn btn-secundario" (click)="reiniciar()">Cancelar</button>
+      </div>
+    }
+
+    @if (analisis && (paso === 'REVISAR' || paso === 'GUARDANDO')) {
+      <div class="resumen">
+        <p class="resumen-titulo">
+          Se agregarán <strong>{{ seleccionadas.length }}</strong> de {{ filas.length }} movimientos a
+          <strong>{{ nombreCuenta }}</strong>
+          @if (medio === 'CREDITO' && periodoFacturacion) { · período <strong>{{ periodoFacturacion }}</strong> }
+        </p>
+        <div class="cifras">
+          <span>Egresos <strong>{{ totalEgresos | currency: 'CLP' : 'symbol-narrow' : '1.0-0' }}</strong></span>
+          <span>Ingresos <strong>{{ totalIngresos | currency: 'CLP' : 'symbol-narrow' : '1.0-0' }}</strong></span>
+          @if (analisis.resumen.fechaDesde) {
+            <span>Fechas {{ analisis.resumen.fechaDesde }} → {{ analisis.resumen.fechaHasta }}</span>
+          }
+          @if (sinCategoria) { <span class="alerta">{{ sinCategoria }} sin categoría</span> }
+          @if (analisis.resumen.posiblesDuplicados) {
+            <span class="alerta">{{ analisis.resumen.posiblesDuplicados }} posibles duplicados (desmarcados)</span>
+          }
+        </div>
+        @if (analisis.observaciones) { <p class="observaciones">{{ analisis.observaciones }}</p> }
+
+        <div class="globales">
+          <label>Cuenta
+            <select [ngModel]="cuentaId" (ngModelChange)="cambiarCuenta($event)">
+              <option [ngValue]="null" disabled>Elige una cuenta</option>
+              @for (cuenta of cuentas; track cuenta.id) {
+                <option [ngValue]="cuenta.id">{{ cuenta.nombre }}</option>
+              }
+            </select>
+          </label>
+          <label>Medio de pago
+            <select [(ngModel)]="medio">
+              @for (m of medios; track m) { <option [ngValue]="m">{{ m }}</option> }
+            </select>
+          </label>
+          @if (medio === 'CREDITO') {
+            <label>Período de facturación
+              <input type="month" [(ngModel)]="periodoFacturacion" />
+            </label>
+          }
+        </div>
+      </div>
+
+      <div class="tabla-scroll">
+        <table>
+          <thead>
+            <tr>
+              <th><input type="checkbox" aria-label="Seleccionar todos" [checked]="todasMarcadas" (change)="marcarTodas(!todasMarcadas)" /></th>
+              <th>Fecha</th>
+              <th>Descripción</th>
+              <th>Tipo</th>
+              <th>Monto</th>
+              <th>Categoría</th>
+              @if (medio === 'CREDITO') { <th>Cuotas</th> }
+            </tr>
+          </thead>
+          <tbody>
+            @for (fila of filas; track $index) {
+              <tr [class.excluida]="!fila.incluir" [class.duplicada]="fila.posibleDuplicado">
+                <td><input type="checkbox" [(ngModel)]="fila.incluir" aria-label="Incluir movimiento" /></td>
+                <td><input type="date" [(ngModel)]="fila.fecha" /></td>
+                <td>
+                  <input type="text" maxlength="300" [(ngModel)]="fila.descripcion" />
+                  @for (a of fila.advertencias; track a) { <small class="advertencia">{{ a }}</small> }
+                </td>
+                <td>
+                  <select [ngModel]="fila.tipo" (ngModelChange)="cambiarTipo(fila, $event)">
+                    <option value="EGRESO">Egreso</option>
+                    <option value="INGRESO">Ingreso</option>
+                  </select>
+                </td>
+                <td><input type="number" min="0.01" step="any" class="monto" [(ngModel)]="fila.monto" /></td>
+                <td>
+                  <select [(ngModel)]="fila.categoriaSel" [class.vacia]="fila.categoriaSel === null">
+                    <option [ngValue]="null">Sin categoría</option>
+                    @for (op of opcionesPara(fila.tipo); track op.id) {
+                      <option [ngValue]="op.id">{{ op.etiqueta }}</option>
+                    }
+                  </select>
+                </td>
+                @if (medio === 'CREDITO') {
+                  <td class="cuotas">
+                    <input type="number" min="0" aria-label="Cuota actual" [(ngModel)]="fila.cuotaActual" />
+                    /
+                    <input type="number" min="1" aria-label="Total de cuotas" [(ngModel)]="fila.totalCuotas" />
+                  </td>
+                }
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+
+      <div class="acciones">
+        <button type="button" class="btn btn-secundario" [disabled]="paso === 'GUARDANDO'" (click)="reiniciar()">Subir otro archivo</button>
+        <button type="button" class="btn btn-principal" [disabled]="!puedeConfirmar" (click)="confirmar()">
+          {{ paso === 'GUARDANDO' ? 'Guardando…' : 'Confirmar ' + seleccionadas.length + ' movimientos' }}
+        </button>
+      </div>
+    }
+  </section>
+</div>
