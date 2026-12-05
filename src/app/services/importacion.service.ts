@@ -3,7 +3,12 @@ import { HttpClient } from '@angular/common/http';
 import { Observable, throwError, timer } from 'rxjs';
 import { filter, map, switchMap, take, timeout } from 'rxjs/operators';
 import { environment } from '../../environments/environment';
-import { AnalisisImportacion, EstadoAnalisis, ResultadoConfirmacion } from '../models/importacion.model';
+import {
+  AnalisisImportacion,
+  CupoImportacion,
+  EstadoAnalisis,
+  ResultadoConfirmacion,
+} from '../models/importacion.model';
 import { TransaccionRequest } from '../models/transaccion.model';
 
 /** Importación de movimientos desde un archivo analizado con IA en el backend. */
@@ -22,6 +27,10 @@ export class ImportacionService {
     return this.http
       .post<{ jobId: string }>(`${this.apiUrl}/importaciones/analisis`, datos)
       .pipe(map((respuesta) => respuesta.jobId));
+  }
+
+  obtenerCupo(): Observable<CupoImportacion> {
+    return this.http.get<CupoImportacion>(`${this.apiUrl}/importaciones/cupo`);
   }
 
   estado(jobId: string): Observable<EstadoAnalisis> {

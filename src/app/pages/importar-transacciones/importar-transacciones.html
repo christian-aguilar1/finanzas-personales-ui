@@ -31,8 +31,18 @@
         <input type="file" [accept]="formatos" (change)="seleccionarArchivo($event)" />
       </label>
       <p class="aviso">El archivo y tus cuentas y categorías se envían a Claude (Anthropic) solo para este análisis.</p>
+      @if (cupo(); as c) {
+        <p class="cupo" [class.agotado]="c.restantes === 0">
+          @if (c.restantes > 0) {
+            Te quedan <strong>{{ c.restantes }}</strong> de {{ c.limite }} análisis esta semana.
+          } @else {
+            Usaste los {{ c.limite }} análisis de esta semana.
+          }
+          Se renuevan el {{ c.renuevaEl | date: 'EEEE d \'de\' MMMM' }}.
+        </p>
+      }
       <div class="acciones">
-        <button type="button" class="btn btn-principal" [disabled]="!archivo" (click)="analizar()">Analizar archivo</button>
+        <button type="button" class="btn btn-principal" [disabled]="!archivo || sinCupo" (click)="analizar()">Analizar archivo</button>
       </div>
     }
 

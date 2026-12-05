@@ -1,4 +1,4 @@
-import { Component, OnDestroy, OnInit } from '@angular/core';
+import { Component, OnDestroy, OnInit, effect, signal, untracked } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
@@ -15,6 +15,7 @@ import { CambiosFinancierosService } from '../../services/cambios-financieros.se
 import { Cuenta } from '../../models/cuenta.model';
 import { Categoria } from '../../models/categoria.model';
 import { TipoTransaccion, TransaccionRequest } from '../../models/transaccion.model';
+import { CupoImportacion } from '../../models/importacion.model';
 
 interface OpcionCategoria {
   id: number;
@@ -40,6 +41,8 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
   archivo: File | null = null;
   arrastrando = false;
   private errorLocal = '';
+  /** Análisis que le quedan al usuario esta semana; null mientras carga o si falló la consulta. */
+  readonly cupo = signal<CupoImportacion | null>(null);
 
   cuentas: Cuenta[] = [];
   private categorias: Categoria[] = [];
@@ -53,7 +56,17 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
     private cambios: CambiosFinancierosService,
     private messageService: MessageService,
     private router: Router
-  ) {}
+  ) {
+    // Al volver a subir (inicio, error, 429, cancelación o tras guardar) se pide el cupo real; al
+    // iniciar un análisis se descuenta de inmediato, porque el backend lo cuenta apenas lo recibe.
+    effect(() => {
+      const paso = this.estado.paso();
+      untracked(() => {
+        if (paso === 'SUBIR') this.cargarCupo();
+        else if (paso === 'ANALIZANDO') this.descontarCupo();
+      });
+    });
+  }
 
   ngOnInit(): void {
     this.estado.paginaAbierta = true;
@@ -115,9 +128,27 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
   }
 
   analizar(): void {
-    if (!this.archivo) return;
+    if (!this.archivo || this.sinCupo) return;
     this.errorLocal = '';
     this.estado.iniciar(this.archivo);
+  }
+
+  get sinCupo(): boolean {
+    return this.cupo()?.restantes === 0;
+  }
+
+  private cargarCupo(): void {
+    this.importacionService.obtenerCupo().subscribe({
+      next: (cupo) => this.cupo.set(cupo),
+      // Sin el dato no se bloquea: el backend igual rechaza con 429 al superar el límite.
+      error: () => this.cupo.set(null),
+    });
+  }
+
+  private descontarCupo(): void {
+    const cupo = this.cupo();
+    if (!cupo) return;
+    this.cupo.set({ ...cupo, usados: cupo.usados + 1, restantes: Math.max(cupo.restantes - 1, 0) });
   }
 
   cancelar(): void {
