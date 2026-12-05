@@ -47,7 +47,7 @@ export class ProyeccionComponent implements OnInit {
   meses: MesOpcion[] = this.crearMeses();
   anios: number[] = this.crearAnios();
   mes = this.obtenerMesInicial();
-  anio = this.obtenerAnioInicial(this.mes);
+  anio = this.obtenerAnioInicial();
 
   cargando = false;
   error = '';
@@ -390,14 +390,12 @@ export class ProyeccionComponent implements OnInit {
     return Array.from({length: 11}, (_, indice) => anioActual + indice);
   }
 
+  /** Al abrir la proyección siempre se muestra el mes en curso. */
   private obtenerMesInicial(): number {
-    const proximoMes = new Date();
-    proximoMes.setMonth(proximoMes.getMonth() + 1);
-    return proximoMes.getMonth() + 1;
+    return new Date().getMonth() + 1;
   }
 
-  private obtenerAnioInicial(mes: number): number {
-    const anioActual = new Date().getFullYear();
-    return mes === 1 ? anioActual + 1 : anioActual;
+  private obtenerAnioInicial(): number {
+    return new Date().getFullYear();
   }
 }

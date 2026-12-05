@@ -82,9 +82,8 @@ describe('ProyeccionComponent', () => {
     expect(component).toBeTruthy();
   });
 
-  it('carga la proyección del mes siguiente por defecto', () => {
-    const ahora = new Date();
-    const esperado = new Date(ahora.getFullYear(), ahora.getMonth() + 1, 1);
+  it('carga la proyección del mes actual por defecto', () => {
+    const esperado = new Date();
     const periodo = `${esperado.getFullYear()}-${String(esperado.getMonth() + 1).padStart(2, '0')}`;
 
     expect(component.mes).toBe(esperado.getMonth() + 1);
