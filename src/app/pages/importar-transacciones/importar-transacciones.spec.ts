@@ -1,21 +1,44 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
-import { of, throwError } from 'rxjs';
+import { NEVER, of, throwError } from 'rxjs';
 import { HttpErrorResponse } from '@angular/common/http';
 import { MessageService } from 'primeng/api';
 
 import { ImportarTransaccionesComponent } from './importar-transacciones';
 import { ImportacionService } from '../../services/importacion.service';
+import { ImportacionEnCursoService } from '../../services/importacion-en-curso.service';
 import { CuentaService } from '../../services/cuenta.service';
 import { CategoriaService } from '../../services/categoria.service';
 import { CambiosFinancierosService } from '../../services/cambios-financieros.service';
 import { AnalisisImportacion } from '../../models/importacion.model';
 import { Categoria } from '../../models/categoria.model';
 
+const ANALISIS_PRUEBA: AnalisisImportacion = {
+  archivo: 'visa.pdf',
+  cuentaId: 10,
+  cuentaNombre: 'Visa',
+  periodoFacturacion: '2026-11',
+  medio: 'CREDITO',
+  observaciones: 'Estado de cuenta Visa',
+  resumen: {
+    cantidad: 3, totalEgresos: 15990, totalIngresos: 500000, fechaDesde: '2026-11-02',
+    fechaHasta: '2026-11-05', sinCategoria: 1, posiblesDuplicados: 1, porCategoria: [],
+  },
+  movimientos: [
+    { fecha: '2026-11-02', descripcion: 'Lider', monto: 12990, tipo: 'EGRESO', categoriaId: 1,
+      subcategoriaId: 2, cuotaActual: 3, totalCuotas: 12, posibleDuplicado: false, advertencias: [] },
+    { fecha: '2026-11-03', descripcion: 'Copec', monto: 3000, tipo: 'EGRESO', categoriaId: null,
+      subcategoriaId: null, cuotaActual: null, totalCuotas: null, posibleDuplicado: true, advertencias: ['dup'] },
+    { fecha: '2026-11-05', descripcion: 'Sueldo', monto: 500000, tipo: 'INGRESO', categoriaId: 3,
+      subcategoriaId: null, cuotaActual: null, totalCuotas: null, posibleDuplicado: false, advertencias: [] },
+  ],
+};
+
 describe('ImportarTransaccionesComponent', () => {
   let fixture: ComponentFixture<ImportarTransaccionesComponent>;
   let component: ImportarTransaccionesComponent;
   let importacion: jasmine.SpyObj<ImportacionService>;
+  let estado: ImportacionEnCursoService;
 
   const categorias: Categoria[] = [
     { id: 1, nombre: 'Alimentación', tipo: 'EGRESO' },
@@ -24,29 +47,17 @@ describe('ImportarTransaccionesComponent', () => {
     { id: 4, nombre: 'Préstamo', tipo: 'EGRESO', codigoSistema: 'PRESTAMO_EGRESO' },
   ];
 
-  const analisis: AnalisisImportacion = {
-    archivo: 'visa.pdf',
-    cuentaId: 10,
-    cuentaNombre: 'Visa',
-    periodoFacturacion: '2026-11',
-    medio: 'CREDITO',
-    observaciones: 'Estado de cuenta Visa',
-    resumen: {
-      cantidad: 3, totalEgresos: 15990, totalIngresos: 500000, fechaDesde: '2026-11-02',
-      fechaHasta: '2026-11-05', sinCategoria: 1, posiblesDuplicados: 1, porCategoria: [],
-    },
-    movimientos: [
-      { fecha: '2026-11-02', descripcion: 'Lider', monto: 12990, tipo: 'EGRESO', categoriaId: 1,
-        subcategoriaId: 2, cuotaActual: 3, totalCuotas: 12, posibleDuplicado: false, advertencias: [] },
-      { fecha: '2026-11-03', descripcion: 'Copec', monto: 3000, tipo: 'EGRESO', categoriaId: null,
-        subcategoriaId: null, cuotaActual: null, totalCuotas: null, posibleDuplicado: true, advertencias: ['dup'] },
-      { fecha: '2026-11-05', descripcion: 'Sueldo', monto: 500000, tipo: 'INGRESO', categoriaId: 3,
-        subcategoriaId: null, cuotaActual: null, totalCuotas: null, posibleDuplicado: false, advertencias: [] },
-    ],
+  const crear = () => {
+    fixture = TestBed.createComponent(ImportarTransaccionesComponent);
+    component = fixture.componentInstance;
+    fixture.detectChanges();
   };
 
   beforeEach(async () => {
-    importacion = jasmine.createSpyObj('ImportacionService', ['iniciarAnalisis', 'esperarResultado', 'confirmar']);
+    localStorage.removeItem(ImportacionEnCursoService.CLAVE);
+    importacion = jasmine.createSpyObj('ImportacionService',
+      ['iniciarAnalisis', 'esperarResultado', 'confirmar', 'cancelar']);
+    importacion.cancelar.and.returnValue(of(void 0));
     await TestBed.configureTestingModule({
       imports: [ImportarTransaccionesComponent],
       providers: [
@@ -57,10 +68,11 @@ describe('ImportarTransaccionesComponent', () => {
         { provide: CategoriaService, useValue: { obtenerCategorias: () => of(categorias) } },
       ],
     }).compileComponents();
-    fixture = TestBed.createComponent(ImportarTransaccionesComponent);
-    component = fixture.componentInstance;
-    fixture.detectChanges();
+    estado = TestBed.inject(ImportacionEnCursoService);
+    crear();
   });
+
+  afterEach(() => localStorage.removeItem(ImportacionEnCursoService.CLAVE));
 
   it('rechaza archivos de más de 10 MB sin llamar al backend', () => {
     const grande = new File(['x'], 'grande.pdf');
@@ -73,7 +85,7 @@ describe('ImportarTransaccionesComponent', () => {
 
   it('analiza el archivo y muestra la propuesta con los duplicados desmarcados', () => {
     importacion.iniciarAnalisis.and.returnValue(of('job'));
-    importacion.esperarResultado.and.returnValue(of(analisis));
+    importacion.esperarResultado.and.returnValue(of(ANALISIS_PRUEBA));
     component.elegir(new File(['%PDF'], 'visa.pdf'));
     component.analizar();
     fixture.detectChanges();
@@ -88,13 +100,58 @@ describe('ImportarTransaccionesComponent', () => {
     expect(texto).toContain('Visa');
   });
 
+  it('el análisis sigue al salir de la página y se retoma al volver', () => {
+    importacion.iniciarAnalisis.and.returnValue(of('job'));
+    importacion.esperarResultado.and.returnValue(NEVER);
+    component.elegir(new File(['%PDF'], 'visa.pdf'));
+    component.analizar();
+    fixture.destroy();
+
+    expect(estado.paso()).toBe('ANALIZANDO');
+    crear();
+    expect(component.paso).toBe('ANALIZANDO');
+    expect((fixture.nativeElement as HTMLElement).textContent).toContain('visa.pdf');
+  });
+
+  it('conserva las ediciones de la vista previa al salir y volver', () => {
+    estado.cargarPropuesta(ANALISIS_PRUEBA, 'DEBITO');
+    component.filas[0].descripcion = 'Lider editado';
+    fixture.destroy();
+    crear();
+    expect(component.paso).toBe('REVISAR');
+    expect(component.filas[0].descripcion).toBe('Lider editado');
+  });
+
+  it('cancelar el análisis avisa al backend y vuelve a subir archivo', () => {
+    importacion.iniciarAnalisis.and.returnValue(of('job'));
+    importacion.esperarResultado.and.returnValue(NEVER);
+    component.elegir(new File(['%PDF'], 'visa.pdf'));
+    component.analizar();
+
+    component.cancelar();
+
+    expect(importacion.cancelar).toHaveBeenCalledWith('job');
+    expect(component.paso).toBe('SUBIR');
+    expect(localStorage.getItem(ImportacionEnCursoService.CLAVE)).toBeNull();
+  });
+
+  it('descartar la propuesta pide confirmación', () => {
+    estado.cargarPropuesta(ANALISIS_PRUEBA, 'DEBITO');
+    spyOn(window, 'confirm').and.returnValues(false, true);
+    component.cancelar();
+    expect(component.paso).toBe('REVISAR');
+    component.cancelar();
+    expect(component.paso).toBe('SUBIR');
+    expect(importacion.cancelar).not.toHaveBeenCalled();
+  });
+
   it('no ofrece categorías de préstamo y filtra por tipo', () => {
     expect(component.opcionesPara('EGRESO').map((o) => o.id)).toEqual([1, 2]);
     expect(component.opcionesPara('INGRESO').map((o) => o.id)).toEqual([3]);
   });
 
   it('arma los requests con categoría padre, subcategoría, cuotas y período', () => {
-    component.cargarPropuesta(analisis);
+    estado.cargarPropuesta(ANALISIS_PRUEBA, 'DEBITO');
     const request = component.aRequest(component.filas[0], 10);
     expect(request).toEqual(jasmine.objectContaining({
       cuentaId: 10, categoriaId: 1, subcategoriaId: 2, medio: 'CREDITO', periodoFacturacion: '2026-11',
@@ -109,31 +166,32 @@ describe('ImportarTransaccionesComponent', () => {
   });
 
   it('al cambiar el tipo limpia una categoría que ya no corresponde', () => {
-    component.cargarPropuesta(analisis);
+    estado.cargarPropuesta(ANALISIS_PRUEBA, 'DEBITO');
     component.cambiarTipo(component.filas[0], 'INGRESO');
     expect(component.filas[0].categoriaSel).toBeNull();
   });
 
-  it('confirma solo las seleccionadas, avisa el cambio y vuelve a transacciones', () => {
+  it('confirma solo las seleccionadas, limpia la importación y vuelve a transacciones', () => {
     const router = TestBed.inject(Router);
     spyOn(router, 'navigate');
     const cambios = TestBed.inject(CambiosFinancierosService);
     spyOn(cambios, 'notificar');
     importacion.confirmar.and.returnValue(of({ creadas: 2, ids: [1, 2] }));
-    component.cargarPropuesta(analisis);
+    estado.cargarPropuesta(ANALISIS_PRUEBA, 'DEBITO');
 
     component.confirmar();
 
     expect(importacion.confirmar.calls.mostRecent().args[0].length).toBe(2);
     expect(cambios.notificar).toHaveBeenCalled();
     expect(router.navigate).toHaveBeenCalledWith(['/transacciones']);
+    expect(estado.paso()).toBe('SUBIR');
   });
 
   it('muestra el error del backend y permite reintentar', () => {
     importacion.confirmar.and.returnValue(throwError(() => new HttpErrorResponse({
       status: 400, error: { message: 'Fila 2: La cuenta no existe' },
     })));
-    component.cargarPropuesta(analisis);
+    estado.cargarPropuesta(ANALISIS_PRUEBA, 'DEBITO');
     component.confirmar();
     expect(component.paso).toBe('REVISAR');
     expect(component.error).toBe('Fila 2: La cuenta no existe');

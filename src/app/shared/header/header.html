@@ -48,6 +48,16 @@
   </a>
 
   <div class="sesion">
+    @if (importacion.paso() !== 'SUBIR') {
+      <a class="importacion-aviso" routerLink="/transacciones/importar" (click)="cerrarMenu()"
+        [title]="'Importación de ' + importacion.nombreArchivo()">
+        @if (importacion.paso() === 'ANALIZANDO') {
+          <span class="importacion-punto" aria-hidden="true"></span> Analizando archivo…
+        } @else {
+          Importación lista para revisar
+        }
+      </a>
+    }
     <button
       type="button"
       class="tema-btn"

@@ -1,41 +1,30 @@
 import { Component, OnDestroy, OnInit } from '@angular/core';
 import { CommonModule } from '@angular/common';
 import { FormsModule } from '@angular/forms';
-import { HttpErrorResponse } from '@angular/common/http';
 import { Router, RouterLink } from '@angular/router';
-import { Subscription } from 'rxjs';
-import { switchMap } from 'rxjs/operators';
 import { MessageService } from 'primeng/api';
 import { ImportacionService } from '../../services/importacion.service';
+import {
+  FilaImportacion,
+  ImportacionEnCursoService,
+  mensajeError,
+} from '../../services/importacion-en-curso.service';
 import { CuentaService } from '../../services/cuenta.service';
 import { CategoriaService } from '../../services/categoria.service';
 import { CambiosFinancierosService } from '../../services/cambios-financieros.service';
 import { Cuenta } from '../../models/cuenta.model';
 import { Categoria } from '../../models/categoria.model';
-import { AnalisisImportacion, MovimientoPropuesto } from '../../models/importacion.model';
 import { TipoTransaccion, TransaccionRequest } from '../../models/transaccion.model';
-
-export type PasoImportacion = 'SUBIR' | 'ANALIZANDO' | 'REVISAR' | 'GUARDANDO';
-
-/** Fila editable de la vista previa. {@code categoriaSel} puede ser una categoría o una subcategoría. */
-export interface FilaImportacion {
-  incluir: boolean;
-  fecha: string;
-  descripcion: string;
-  monto: number;
-  tipo: TipoTransaccion;
-  categoriaSel: number | null;
-  cuotaActual: number | null;
-  totalCuotas: number | null;
-  posibleDuplicado: boolean;
-  advertencias: string[];
-}
 
 interface OpcionCategoria {
   id: number;
   etiqueta: string;
 }
 
+/**
+ * Vista de la importación en curso. El estado vive en {@link ImportacionEnCursoService}, así que
+ * se puede salir de la página mientras la IA analiza y volver después a revisar.
+ */
 @Component({
   selector: 'app-importar-transacciones',
   standalone: true,
@@ -48,24 +37,16 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
   readonly formatos = '.pdf,.xlsx,.xls,.csv,.txt,.png,.jpg,.jpeg,.webp';
   readonly medios = ['DEBITO', 'CREDITO', 'EFECTIVO', 'PREPAGO', 'TRANSFERENCIA', 'OTRO'];
 
-  paso: PasoImportacion = 'SUBIR';
   archivo: File | null = null;
   arrastrando = false;
-  error = '';
+  private errorLocal = '';
 
   cuentas: Cuenta[] = [];
   private categorias: Categoria[] = [];
   private opciones: Record<string, OpcionCategoria[]> = { EGRESO: [], INGRESO: [] };
 
-  analisis: AnalisisImportacion | null = null;
-  filas: FilaImportacion[] = [];
-  cuentaId: number | null = null;
-  periodoFacturacion = '';
-  medio = 'DEBITO';
-
-  private suscripcion?: Subscription;
-
   constructor(
+    readonly estado: ImportacionEnCursoService,
     private importacionService: ImportacionService,
     private cuentaService: CuentaService,
     private categoriaService: CategoriaService,
@@ -75,18 +56,33 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
   ) {}
 
   ngOnInit(): void {
+    this.estado.paginaAbierta = true;
     this.cuentaService.obtenerCuentas().subscribe({
       next: (cuentas) => (this.cuentas = cuentas),
-      error: () => (this.error = 'No se pudieron cargar las cuentas'),
+      error: () => (this.errorLocal = 'No se pudieron cargar las cuentas'),
     });
     this.categoriaService.obtenerCategorias().subscribe({
       next: (categorias) => this.prepararCategorias(categorias),
-      error: () => (this.error = 'No se pudieron cargar las categorías'),
+      error: () => (this.errorLocal = 'No se pudieron cargar las categorías'),
     });
   }
 
   ngOnDestroy(): void {
-    this.suscripcion?.unsubscribe();
+    // El análisis sigue en segundo plano; solo se guardan las ediciones de la vista previa.
+    this.estado.paginaAbierta = false;
+    this.estado.persistir();
+  }
+
+  get paso() {
+    return this.estado.paso();
+  }
+
+  get error(): string {
+    return this.errorLocal || this.estado.error;
+  }
+
+  get filas(): FilaImportacion[] {
+    return this.estado.filas;
   }
 
   seleccionarArchivo(evento: Event): void {
@@ -107,11 +103,12 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
   }
 
   elegir(archivo: File | null): void {
-    this.error = '';
+    this.errorLocal = '';
+    this.estado.error = '';
     if (!archivo) return;
     if (archivo.size > ImportarTransaccionesComponent.MAX_BYTES) {
       this.archivo = null;
-      this.error = 'El archivo supera el máximo de 10 MB';
+      this.errorLocal = 'El archivo supera el máximo de 10 MB';
       return;
     }
     this.archivo = archivo;
@@ -119,33 +116,20 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
 
   analizar(): void {
     if (!this.archivo) return;
-    this.error = '';
-    this.paso = 'ANALIZANDO';
-    this.suscripcion?.unsubscribe();
-    this.suscripcion = this.importacionService
-      .iniciarAnalisis(this.archivo)
-      .pipe(switchMap((jobId) => this.importacionService.esperarResultado(jobId)))
-      .subscribe({
-        next: (analisis) => this.cargarPropuesta(analisis),
-        error: (e) => {
-          this.paso = 'SUBIR';
-          this.error = this.mensajeError(e, 'No se pudo analizar el archivo');
-        },
-      });
+    this.errorLocal = '';
+    this.estado.iniciar(this.archivo);
   }
 
-  cargarPropuesta(analisis: AnalisisImportacion): void {
-    this.analisis = analisis;
-    this.cuentaId = analisis.cuentaId;
-    this.medio = analisis.medio ?? this.medioSegunCuenta(analisis.cuentaId);
-    this.periodoFacturacion = analisis.periodoFacturacion ?? '';
-    this.filas = analisis.movimientos.map((m) => this.aFila(m));
-    this.paso = 'REVISAR';
+  cancelar(): void {
+    const enRevision = this.paso === 'REVISAR';
+    if (enRevision && !window.confirm('¿Descartar los movimientos detectados? No se guardará ninguno.')) return;
+    this.estado.cancelar();
+    this.archivo = null;
   }
 
   cambiarCuenta(cuentaId: number | null): void {
-    this.cuentaId = cuentaId;
-    this.medio = this.medioSegunCuenta(cuentaId);
+    this.estado.cuentaId = cuentaId;
+    this.estado.medio = this.medioSegunCuenta(cuentaId);
   }
 
   opcionesPara(tipo: TipoTransaccion): OpcionCategoria[] {
@@ -184,24 +168,24 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
   }
 
   get nombreCuenta(): string {
-    return this.cuentas.find((c) => c.id === this.cuentaId)?.nombre ?? 'sin cuenta elegida';
+    return this.cuentas.find((c) => c.id === this.estado.cuentaId)?.nombre ?? 'sin cuenta elegida';
   }
 
   get puedeConfirmar(): boolean {
     return (
       this.paso === 'REVISAR' &&
-      this.cuentaId !== null &&
+      this.estado.cuentaId !== null &&
       this.seleccionadas.length > 0 &&
       this.seleccionadas.every((f) => !!f.fecha && f.monto > 0)
     );
   }
 
   confirmar(): void {
-    if (!this.puedeConfirmar || this.cuentaId === null) return;
-    const cuentaId = this.cuentaId;
+    if (!this.puedeConfirmar || this.estado.cuentaId === null) return;
+    const cuentaId = this.estado.cuentaId;
     const requests = this.seleccionadas.map((f) => this.aRequest(f, cuentaId));
-    this.error = '';
-    this.paso = 'GUARDANDO';
+    this.errorLocal = '';
+    this.estado.marcarGuardando(true);
     this.importacionService.confirmar(requests).subscribe({
       next: (resultado) => {
         this.messageService.add({
@@ -209,59 +193,35 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
           summary: 'Movimientos importados',
           detail: `Se agregaron ${resultado.creadas} movimientos`,
         });
+        this.estado.reiniciar();
         this.cambios.notificar();
         this.router.navigate(['/transacciones']);
       },
       error: (e) => {
-        this.paso = 'REVISAR';
-        this.error = this.mensajeError(e, 'No se pudieron guardar los movimientos');
+        this.estado.marcarGuardando(false);
+        this.errorLocal = mensajeError(e, 'No se pudieron guardar los movimientos');
       },
     });
   }
 
-  reiniciar(): void {
-    this.suscripcion?.unsubscribe();
-    this.paso = 'SUBIR';
-    this.archivo = null;
-    this.analisis = null;
-    this.filas = [];
-    this.error = '';
-  }
-
   aRequest(fila: FilaImportacion, cuentaId: number): TransaccionRequest {
     const categoria = this.categorias.find((c) => c.id === fila.categoriaSel) ?? null;
-    const credito = this.medio === 'CREDITO';
+    const credito = this.estado.medio === 'CREDITO';
     return {
       cuentaId,
       tipo: fila.tipo,
       fecha: fila.fecha,
-      periodoFacturacion: credito && this.periodoFacturacion ? this.periodoFacturacion : null,
+      periodoFacturacion: credito && this.estado.periodoFacturacion ? this.estado.periodoFacturacion : null,
       monto: Number(fila.monto),
       categoriaId: categoria ? categoria.parentId ?? categoria.id : null,
       subcategoriaId: categoria?.parentId ? categoria.id : null,
-      medio: this.medio,
+      medio: this.estado.medio,
       comercioId: null,
       descripcion: fila.descripcion.trim().slice(0, 300),
       esRecurrente: false,
       totalCuotas: credito && fila.cuotaActual && fila.totalCuotas ? fila.totalCuotas : null,
       cuotaActual: credito && fila.cuotaActual && fila.totalCuotas ? fila.cuotaActual : null,
       tagIds: [],
-    };
-  }
-
-  private aFila(m: MovimientoPropuesto): FilaImportacion {
-    return {
-      // Los posibles duplicados quedan fuera salvo que el usuario los marque.
-      incluir: !m.posibleDuplicado,
-      fecha: m.fecha,
-      descripcion: m.descripcion,
-      monto: m.monto,
-      tipo: m.tipo,
-      categoriaSel: m.subcategoriaId ?? m.categoriaId,
-      cuotaActual: m.cuotaActual,
-      totalCuotas: m.totalCuotas,
-      posibleDuplicado: m.posibleDuplicado,
-      advertencias: m.advertencias ?? [],
     };
   }
 
@@ -291,18 +251,5 @@ export class ImportarTransaccionesComponent implements OnInit, OnDestroy {
 
   private sumar(tipo: TipoTransaccion): number {
     return this.seleccionadas.filter((f) => f.tipo === tipo).reduce((s, f) => s + (Number(f.monto) || 0), 0);
-  }
-
-  private mensajeError(e: unknown, porDefecto: string): string {
-    if (e instanceof HttpErrorResponse) {
-      const cuerpo = e.error as { message?: string; fieldErrors?: Record<string, string> } | null;
-      if (cuerpo?.message) return cuerpo.message;
-      if (cuerpo?.fieldErrors) return Object.values(cuerpo.fieldErrors).join('. ');
-      return porDefecto;
-    }
-    if (e instanceof Error && e.name === 'TimeoutError') {
-      return 'El análisis está tardando demasiado. Inténtalo con un archivo más pequeño';
-    }
-    return e instanceof Error && e.message ? e.message : porDefecto;
   }
 }

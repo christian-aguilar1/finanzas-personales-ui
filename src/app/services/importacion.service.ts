@@ -43,6 +43,10 @@ export class ImportacionService {
     );
   }
 
+  cancelar(jobId: string): Observable<void> {
+    return this.http.delete<void>(`${this.apiUrl}/importaciones/analisis/${jobId}`);
+  }
+
   confirmar(transacciones: TransaccionRequest[]): Observable<ResultadoConfirmacion> {
     return this.http.post<ResultadoConfirmacion>(`${this.apiUrl}/importaciones/confirmar`, {
       transacciones,
