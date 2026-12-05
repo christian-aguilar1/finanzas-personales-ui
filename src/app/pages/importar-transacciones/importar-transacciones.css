@@ -39,3 +39,5 @@ select.vacia { border-color: var(--app-accent); }
 .advertencia { display: block; color: var(--app-accent-strong); font-size: .75rem; margin-top: 2px; }
 @media (max-width: 640px) { .encabezado { flex-direction: column; } .acciones { flex-direction: column-reverse; } }
 .btn-peligro { background: var(--app-danger-soft); color: var(--app-danger-ink); border: 1px solid var(--app-danger-soft-2); }
+.cupo { margin: .6rem 0 0; font-size: .9rem; color: var(--app-text-muted); }
+.cupo.agotado { color: var(--app-danger-ink); font-weight: 600; }

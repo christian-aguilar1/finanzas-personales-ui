@@ -56,3 +56,12 @@ export interface ResultadoConfirmacion {
   creadas: number;
   ids: number[];
 }
+
+/** Análisis de archivos disponibles en la semana (lunes a domingo, hora de Chile). */
+export interface CupoImportacion {
+  limite: number;
+  usados: number;
+  restantes: number;
+  /** yyyy-MM-dd del lunes en que se renueva. */
+  renuevaEl: string;
+}

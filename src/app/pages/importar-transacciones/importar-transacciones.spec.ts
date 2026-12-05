@@ -1,3 +1,6 @@
+import { LOCALE_ID } from '@angular/core';
+import { registerLocaleData } from '@angular/common';
+import localeEs from '@angular/common/locales/es';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { provideRouter, Router } from '@angular/router';
 import { NEVER, of, throwError } from 'rxjs';
@@ -34,6 +37,10 @@ const ANALISIS_PRUEBA: AnalisisImportacion = {
   ],
 };
 
+registerLocaleData(localeEs);
+
+const CUPO = { limite: 5, usados: 2, restantes: 3, renuevaEl: '2026-12-07' };
+
 describe('ImportarTransaccionesComponent', () => {
   let fixture: ComponentFixture<ImportarTransaccionesComponent>;
   let component: ImportarTransaccionesComponent;
@@ -56,13 +63,15 @@ describe('ImportarTransaccionesComponent', () => {
   beforeEach(async () => {
     localStorage.removeItem(ImportacionEnCursoService.CLAVE);
     importacion = jasmine.createSpyObj('ImportacionService',
-      ['iniciarAnalisis', 'esperarResultado', 'confirmar', 'cancelar']);
+      ['iniciarAnalisis', 'esperarResultado', 'confirmar', 'cancelar', 'obtenerCupo']);
+    importacion.obtenerCupo.and.returnValue(of(CUPO));
     importacion.cancelar.and.returnValue(of(void 0));
     await TestBed.configureTestingModule({
       imports: [ImportarTransaccionesComponent],
       providers: [
         provideRouter([]),
         MessageService,
+        { provide: LOCALE_ID, useValue: 'es' },
         { provide: ImportacionService, useValue: importacion },
         { provide: CuentaService, useValue: { obtenerCuentas: () => of([{ id: 10, nombre: 'Visa', tipo: 'CREDITO' }, { id: 11, nombre: 'Corriente', tipo: 'CORRIENTE' }]) } },
         { provide: CategoriaService, useValue: { obtenerCategorias: () => of(categorias) } },
@@ -73,6 +82,41 @@ describe('ImportarTransaccionesComponent', () => {
   });
 
   afterEach(() => localStorage.removeItem(ImportacionEnCursoService.CLAVE));
+
+  it('muestra los análisis que quedan y descuenta al iniciar uno', () => {
+    const texto = () => (fixture.nativeElement as HTMLElement).textContent ?? '';
+    expect(texto()).toContain('Te quedan 3 de 5 análisis esta semana');
+    expect(texto()).toContain('lunes 7 de diciembre');
+
+    importacion.iniciarAnalisis.and.returnValue(of('job'));
+    importacion.esperarResultado.and.returnValue(NEVER);
+    component.elegir(new File(['%PDF'], 'visa.pdf'));
+    component.analizar();
+    fixture.detectChanges();
+    expect(component.cupo()?.restantes).toBe(2);
+
+    component.cancelar();
+    fixture.detectChanges();
+    expect(importacion.obtenerCupo).toHaveBeenCalledTimes(2);
+  });
+
+  it('sin análisis disponibles bloquea el botón', () => {
+    importacion.obtenerCupo.and.returnValue(of({ ...CUPO, usados: 5, restantes: 0 }));
+    estado.reiniciar();
+    fixture.detectChanges();
+    estado.paso.set('ANALIZANDO');
+    fixture.detectChanges();
+    estado.paso.set('SUBIR');
+    fixture.detectChanges();
+
+    component.elegir(new File(['%PDF'], 'visa.pdf'));
+    fixture.detectChanges();
+    const boton = (fixture.nativeElement as HTMLElement).querySelector('.acciones .btn-principal') as HTMLButtonElement;
+    expect(boton.disabled).toBeTrue();
+    expect(fixture.nativeElement.textContent).toContain('Usaste los 5 análisis de esta semana');
+    component.analizar();
+    expect(importacion.iniciarAnalisis).not.toHaveBeenCalled();
+  });
 
   it('rechaza archivos de más de 10 MB sin llamar al backend', () => {
     const grande = new File(['x'], 'grande.pdf');

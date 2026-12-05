@@ -59,6 +59,15 @@ describe('ImportacionService', () => {
     expect(error).toBe('La IA no respondió');
   }));
 
+  it('consulta los análisis disponibles de la semana', () => {
+    let restantes = -1;
+    service.obtenerCupo().subscribe((cupo) => (restantes = cupo.restantes));
+    const req = httpMock.expectOne(`${url}/cupo`);
+    expect(req.request.method).toBe('GET');
+    req.flush({ limite: 5, usados: 1, restantes: 4, renuevaEl: '2026-12-07' });
+    expect(restantes).toBe(4);
+  });
+
   it('confirma la lista revisada en un solo request', () => {
     service.confirmar([]).subscribe();
     const req = httpMock.expectOne(`${url}/confirmar`);
