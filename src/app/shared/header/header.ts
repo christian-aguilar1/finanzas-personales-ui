@@ -4,6 +4,7 @@ import { toSignal } from '@angular/core/rxjs-interop';
 import { AuthService } from '@auth0/auth0-angular';
 import { TemaService } from '../../services/tema.service';
 import { CategoriaService } from '../../services/categoria.service';
+import { ImportacionEnCursoService } from '../../services/importacion-en-curso.service';
 
 @Component({
   selector: 'app-header',
@@ -18,6 +19,8 @@ export class Header {
 
   protected readonly tema = inject(TemaService);
   protected readonly categorias = inject(CategoriaService);
+  /** Importación de archivo que sigue en segundo plano o espera revisión. */
+  protected readonly importacion = inject(ImportacionEnCursoService);
 
   readonly menuOpen = signal(false);
   readonly administrarOpen = signal(false);

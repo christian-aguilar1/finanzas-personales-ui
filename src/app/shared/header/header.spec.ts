@@ -5,6 +5,7 @@ import { AuthService } from '@auth0/auth0-angular';
 
 import { Header } from './header';
 import { CategoriaService } from '../../services/categoria.service';
+import { ImportacionEnCursoService } from '../../services/importacion-en-curso.service';
 import { signal } from '@angular/core';
 
 describe('Header', () => {
@@ -12,6 +13,7 @@ describe('Header', () => {
   let fixture: ComponentFixture<Header>;
   let loginWithRedirect: jasmine.Spy;
   let logout: jasmine.Spy;
+  const importacion = { paso: signal<string>('SUBIR'), nombreArchivo: signal('visa.pdf') };
 
   const configurarSesion = (autenticado: boolean, email: string | null) => {
     TestBed.resetTestingModule();
@@ -20,6 +22,7 @@ describe('Header', () => {
       providers: [
         provideRouter([]),
         { provide: CategoriaService, useValue: { prestamosVisibles: signal(true), obtenerCategorias: () => of([]) } },
+        { provide: ImportacionEnCursoService, useValue: importacion },
         {
           provide: AuthService,
           useValue: {
@@ -46,6 +49,22 @@ describe('Header', () => {
     configurarSesion(false, null);
 
     expect(component).toBeTruthy();
+  });
+
+  it('muestra un acceso a la importación mientras sigue en curso', () => {
+    importacion.paso.set('SUBIR');
+    configurarSesion(true, 'a@b.cl');
+    const html = fixture.nativeElement as HTMLElement;
+    expect(html.querySelector('.importacion-aviso')).toBeNull();
+
+    importacion.paso.set('ANALIZANDO');
+    fixture.detectChanges();
+    expect(html.querySelector('.importacion-aviso')?.textContent).toContain('Analizando archivo');
+
+    importacion.paso.set('REVISAR');
+    fixture.detectChanges();
+    expect(html.querySelector('.importacion-aviso')?.textContent).toContain('lista para revisar');
+    importacion.paso.set('SUBIR');
   });
 
   it('ofrece iniciar sesión cuando no hay sesión', () => {
