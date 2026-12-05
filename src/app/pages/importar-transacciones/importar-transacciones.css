@@ -38,3 +38,4 @@ tr.duplicada { background: var(--app-danger-soft); }
 select.vacia { border-color: var(--app-accent); }
 .advertencia { display: block; color: var(--app-accent-strong); font-size: .75rem; margin-top: 2px; }
 @media (max-width: 640px) { .encabezado { flex-direction: column; } .acciones { flex-direction: column-reverse; } }
+.btn-peligro { background: var(--app-danger-soft); color: var(--app-danger-ink); border: 1px solid var(--app-danger-soft-2); }

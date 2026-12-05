@@ -7,6 +7,7 @@ import { MessageService } from 'primeng/api';
 import { App } from './app';
 import { ConexionService } from './services/conexion.service';
 import { CategoriaService } from './services/categoria.service';
+import { ImportacionEnCursoService } from './services/importacion-en-curso.service';
 
 describe('App', () => {
   let fixture: ComponentFixture<App>;
@@ -22,6 +23,7 @@ describe('App', () => {
       providers: [
         provideRouter([]),
         { provide: CategoriaService, useValue: { prestamosVisibles: signal(true), obtenerCategorias: () => of([]) } },
+        { provide: ImportacionEnCursoService, useValue: { paso: signal('SUBIR'), nombreArchivo: signal('') } },
         {
           provide: AuthService,
           useValue: {
@@ -56,6 +58,7 @@ describe('App', () => {
       providers: [
         provideRouter([]),
         { provide: CategoriaService, useValue: { prestamosVisibles: signal(true), obtenerCategorias: () => of([]) } },
+        { provide: ImportacionEnCursoService, useValue: { paso: signal('SUBIR'), nombreArchivo: signal('') } },
         {
           provide: AuthService,
           useValue: { isAuthenticated$: of(false), user$: of(null) },
