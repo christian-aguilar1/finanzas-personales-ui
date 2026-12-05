@@ -1,6 +1,9 @@
 <div class="transacciones-page">
   <section class="transacciones-section">
     <div class="section-header">
+      <a mat-stroked-button routerLink="/transacciones/importar" class="btn-importar">
+        <mat-icon>upload_file</mat-icon> Importar archivo
+      </a>
       <h2>Ultimas transacciones del periodo</h2>
       <p>
         Mostrando {{ transaccionesFiltradas.length }} registros para
