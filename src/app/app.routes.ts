@@ -25,6 +25,7 @@ export const routes: Routes = [
   { path: 'transaccion/:id', component: TransaccionComponent, canActivate: [authGuardFn] },
   { path: 'recurrentes', component: RecurrentesComponent, canActivate: [authGuardFn] },
   { path: 'transacciones', component: TransaccionesComponent, canActivate: [authGuardFn] },
+  { path: 'transacciones/importar', loadComponent: () => import('./pages/importar-transacciones/importar-transacciones').then(m => m.ImportarTransaccionesComponent), canActivate: [authGuardFn] },
   { path: 'presupuesto', component: PresupuestoComponent, canActivate: [authGuardFn] },
   { path: 'presupuestos', loadComponent: () => import('./pages/presupuestos/presupuestos').then(m => m.PresupuestosComponent), canActivate: [authGuardFn] },
   { path: 'proyeccion', component: ProyeccionComponent, canActivate: [authGuardFn] },
