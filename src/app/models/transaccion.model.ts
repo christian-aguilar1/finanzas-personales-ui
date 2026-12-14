@@ -95,6 +95,8 @@ export interface FiltroTransacciones {
   tipo: 'TODOS' | TipoTransaccion;
   cuentaId: number | null;
   categoriaId: number | null;
+  /** Texto libre que el backend busca dentro de los demás filtros. No se guarda entre visitas. */
+  busqueda?: string | null;
 }
 
 export interface ProyeccionCategoria {

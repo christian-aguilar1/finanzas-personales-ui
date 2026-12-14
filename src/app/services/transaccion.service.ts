@@ -151,6 +151,10 @@ export class TransaccionService {
     if (filtros.categoriaId) {
       params = params.set('categoriaId', filtros.categoriaId.toString());
     }
+    const busqueda = filtros.busqueda?.trim();
+    if (busqueda) {
+      params = params.set('q', busqueda);
+    }
     if (filtros.mesFacturacion && filtros.mesFacturacion !== 'TODOS' && filtros.modoBusqueda === 'PERIODO_FACTURACION') {
       params = params.set('periodoFacturacion', `${anioActual}-${filtros.mesFacturacion}`);
     }

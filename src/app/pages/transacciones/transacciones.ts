@@ -4,8 +4,8 @@ import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {CambiosFinancierosService} from '../../services/cambios-financieros.service';
 import {FormsModule} from '@angular/forms';
 import {Router, RouterLink} from '@angular/router';
-import {forkJoin, of} from 'rxjs';
-import {catchError} from 'rxjs/operators';
+import {Subject, forkJoin, of} from 'rxjs';
+import {catchError, debounceTime} from 'rxjs/operators';
 import {Categoria} from '../../models/categoria.model';
 import {Cuenta} from '../../models/cuenta.model';
 import {
@@ -59,11 +59,11 @@ export class TransaccionesComponent implements OnInit {
   paginaActual = 1;
   registrosPorPagina = 10;
   opcionesRegistrosPorPagina = [10, 50, 100];
-  transaccionesTotales: Transaccion[] = [];
   terminoBusqueda = '';
   totalPaginasBackend = 1;
 
   private transacciones: Transaccion[] = [];
+  private readonly busqueda$ = new Subject<string>();
   private paginasEnCache: Map<number, Transaccion[]> = new Map();
 
   filtros: FiltroTransacciones = this.crearFiltrosPorDefecto();
@@ -104,6 +104,10 @@ export class TransaccionesComponent implements OnInit {
         this.paginaActual = 1;
         this.cargarDatosIniciales();
       });
+
+    // Una consulta por pausa al escribir, no una por tecla.
+    this.busqueda$.pipe(debounceTime(350), takeUntilDestroyed())
+      .subscribe(() => this.aplicarFiltros());
   }
 
   ngOnInit(): void {
@@ -135,6 +139,7 @@ export class TransaccionesComponent implements OnInit {
       tipo: this.filtros.tipo,
       cuentaId: this.filtros.cuentaId,
       categoriaId: this.filtros.categoriaId,
+      busqueda: this.terminoBusqueda.trim() || null,
     };
   }
 
@@ -154,7 +159,6 @@ export class TransaccionesComponent implements OnInit {
       const paginaInicial = transacciones;
       this.transacciones = paginaInicial.transacciones;
       this.transaccionesFiltradas = paginaInicial.transacciones;
-      this.transaccionesTotales = paginaInicial.transacciones;
       this.totalPaginasBackend = paginaInicial.paginacion.totalPages;
       this.paginasEnCache.set(0, paginaInicial.transacciones);
       this.actualizarDataSource();
@@ -204,7 +208,6 @@ export class TransaccionesComponent implements OnInit {
         this.paginasEnCache.set(0, respuesta.transacciones);
 
         this.transaccionesFiltradas = this.transacciones;
-        this.transaccionesTotales = this.transacciones;
         this.actualizarDataSource();
         this.cargandoTransacciones = false;
         this.filtrando = false;
@@ -212,7 +215,6 @@ export class TransaccionesComponent implements OnInit {
       error: () => {
         this.transacciones = [];
         this.transaccionesFiltradas = [];
-        this.transaccionesTotales = [];
         this.actualizarDataSource();
         this.cargandoTransacciones = false;
         this.filtrando = false;
@@ -308,31 +310,12 @@ export class TransaccionesComponent implements OnInit {
     this.aplicarFiltros();
   }
 
+  /**
+   * La búsqueda va al backend junto con los filtros activos: así encuentra coincidencias
+   * en todas las páginas del resultado y no solo en la que está a la vista.
+   */
   aplicarBusqueda(): void {
-    if (!this.terminoBusqueda.trim()) {
-      this.transaccionesTotales = this.transaccionesFiltradas;
-    } else {
-      const termino = this.terminoBusqueda.toLowerCase().trim();
-      this.transaccionesTotales = this.transaccionesFiltradas.filter((transaccion) => {
-        const monto = transaccion.monto.toString();
-        const tipo = transaccion.tipo.toLowerCase();
-        const fecha = new Date(transaccion.fecha).toLocaleDateString('es-ES');
-        const cuenta = this.obtenerNombreCuenta(transaccion).toLowerCase();
-        const categoria = this.obtenerNombreCategoria(transaccion).toLowerCase();
-        const mes = this.obtenerMesPeriodoFacturacion(transaccion).toLowerCase();
-        const cuotas = this.obtenerTextoCuotas(transaccion);
-
-        return (
-          monto.includes(termino) ||
-          tipo.includes(termino) ||
-          fecha.includes(termino) ||
-          cuenta.includes(termino) ||
-          categoria.includes(termino) ||
-          mes.includes(termino) ||
-          cuotas.includes(termino)
-        );
-      });
-    }
+    this.busqueda$.next(this.terminoBusqueda.trim());
   }
 
   onModoFechaChange(): void {
