@@ -119,6 +119,7 @@ export class TransaccionesComponent implements OnInit {
       this.sortState = filtrosGuardados.sort;
       this.modoBusqueda = filtrosGuardados.modoBusqueda ?? this.modoBusqueda;
       this.filtros.modoBusqueda = this.modoBusqueda;
+      this.terminoBusqueda = typeof this.filtros.busqueda === 'string' ? this.filtros.busqueda : '';
     }
     this.cargarDatosIniciales();
   }
@@ -184,12 +185,15 @@ export class TransaccionesComponent implements OnInit {
       tipo: 'TODOS',
       cuentaId: null,
       categoriaId: null,
+      busqueda: null,
     };
   }
 
   aplicarFiltros(): void {
     this.filtrando = true;
 
+    // La búsqueda se guarda con los filtros para que siga ahí al volver a la vista.
+    this.filtros.busqueda = this.terminoBusqueda.trim() || null;
     this.filtroService.guardarFiltros(this.filtros, this.modoBusqueda, this.sortState);
 
     // Reiniciar caché y paginación
