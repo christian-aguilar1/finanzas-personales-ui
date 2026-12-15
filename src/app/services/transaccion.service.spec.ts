@@ -40,6 +40,23 @@ describe('TransaccionService', () => {
     req.flush({ _embedded: { transaccionResponseList: [] }, page: {} });
   });
 
+  it('manda la búsqueda como q junto con los filtros, sin espacios sobrantes', () => {
+    service.obtenerTransacciones(0, 10, { cuentaId: 34, busqueda: '  6.820 ' }).subscribe();
+
+    const req = httpMock.expectOne((r) => r.url === `${environment.apiUrl}/transacciones`);
+    expect(req.request.params.get('q')).toBe('6.820');
+    expect(req.request.params.get('cuentaId')).toBe('34');
+    req.flush({ _embedded: { transaccionResponseList: [] }, page: {} });
+  });
+
+  it('no manda q cuando la búsqueda está vacía', () => {
+    service.obtenerTransacciones(0, 10, { busqueda: '   ' }).subscribe();
+
+    const req = httpMock.expectOne((r) => r.url === `${environment.apiUrl}/transacciones`);
+    expect(req.request.params.has('q')).toBeFalse();
+    req.flush({ _embedded: { transaccionResponseList: [] }, page: {} });
+  });
+
   it('traduce un 204 sin body en una página vacía en vez de reventar', () => {
     let transacciones: unknown[] | undefined;
     let totalPages: number | undefined;

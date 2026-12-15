@@ -1,5 +1,5 @@
 import {By} from '@angular/platform-browser';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { provideRouter } from '@angular/router';
 import { TransaccionService } from '../../services/transaccion.service';
@@ -172,6 +172,15 @@ describe('TransaccionesComponent', () => {
       expect(component.transaccionesFiltradas[0].id).toBe(2);
     });
 
+    it('restaura la búsqueda guardada en el buscador y la manda al backend', async () => {
+      transaccionServiceSpy.obtenerTransacciones.and.returnValue(of(crearPaginaMock([])));
+
+      await reiniciarConFiltro({ filtros: { busqueda: 'sup' }, modoBusqueda: 'PERIODO_FACTURACION' });
+
+      expect(component.terminoBusqueda).toBe('sup');
+      expect(transaccionServiceSpy.obtenerTransacciones.calls.mostRecent().args[2]?.busqueda).toBe('sup');
+    });
+
     it('respeta el modo de búsqueda guardado', async () => {
       transaccionServiceSpy.obtenerTransacciones.and.returnValue(of(crearPaginaMock([])));
 
@@ -208,6 +217,48 @@ describe('TransaccionesComponent', () => {
       expect(filtrosEnviados?.tipo).toBe('TODOS');
       expect(filtrosEnviados?.mesFacturacion).toBe('TODOS');
     });
+  });
+
+  it('busca en el backend dentro de los filtros aplicados, desde la primera página', fakeAsync(() => {
+    component.filtros.cuentaId = 34;
+    component.paginaActual = 3;
+    transaccionServiceSpy.obtenerTransacciones.calls.reset();
+
+    component.terminoBusqueda = 'ag';
+    component.aplicarBusqueda();
+    component.terminoBusqueda = 'agua';
+    component.aplicarBusqueda();
+    tick(400);
+
+    expect(transaccionServiceSpy.obtenerTransacciones).toHaveBeenCalledTimes(1);
+    expect(transaccionServiceSpy.obtenerTransacciones).toHaveBeenCalledWith(
+      0, 10, jasmine.objectContaining({ cuentaId: 34, busqueda: 'agua' }), undefined,
+    );
+    expect(component.paginaActual).toBe(1);
+  }));
+
+  it('guarda la búsqueda con los filtros para conservarla al cambiar de vista', fakeAsync(() => {
+    const filtroService = TestBed.inject(FiltroService);
+    spyOn(filtroService, 'guardarFiltros');
+
+    component.terminoBusqueda = ' sup ';
+    component.aplicarBusqueda();
+    tick(400);
+
+    expect(filtroService.guardarFiltros).toHaveBeenCalledWith(
+      jasmine.objectContaining({ busqueda: 'sup' }), jasmine.anything(), null,
+    );
+  }));
+
+  it('mantiene la búsqueda al cambiar de página y la borra al limpiar filtros', () => {
+    component.terminoBusqueda = 'agua';
+    component.totalPaginasBackend = 2;
+    component.cambiarPagina(2);
+    expect(transaccionServiceSpy.obtenerTransacciones.calls.mostRecent().args[2]?.busqueda).toBe('agua');
+
+    component.limpiarFiltros();
+    expect(component.terminoBusqueda).toBe('');
+    expect(transaccionServiceSpy.obtenerTransacciones.calls.mostRecent().args[2]?.busqueda).toBeNull();
   });
 
   it('debe filtrar por tipo desde la primera página', () => {
