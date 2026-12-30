@@ -49,6 +49,14 @@ describe('TransaccionService', () => {
     req.flush({ _embedded: { transaccionResponseList: [] }, page: {} });
   });
 
+  it('manda el período de facturación con el año elegido', () => {
+    service.obtenerTransacciones(0, 10, { modoBusqueda: 'PERIODO_FACTURACION', mesFacturacion: '2027-01' }).subscribe();
+
+    const req = httpMock.expectOne((r) => r.url === `${environment.apiUrl}/transacciones`);
+    expect(req.request.params.get('periodoFacturacion')).toBe('2027-01');
+    req.flush({ _embedded: { transaccionResponseList: [] }, page: {} });
+  });
+
   it('no manda q cuando la búsqueda está vacía', () => {
     service.obtenerTransacciones(0, 10, { busqueda: '   ' }).subscribe();
 

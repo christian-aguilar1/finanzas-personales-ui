@@ -1,4 +1,5 @@
 import { MontoInputDirective } from '../../shared/monto-input.directive';
+import { asegurarOpcionPeriodo, crearOpcionesPeriodo } from '../../shared/periodos-facturacion';
 import { ComercioService } from '../../services/comercio.service';
 import { Comercio } from '../../models/comercio.model';
 import {AutoComplete} from 'primeng/autocomplete';
@@ -90,7 +91,7 @@ export class TransaccionComponent implements OnInit {
   }
 
   ngOnInit() {
-    this.periodosFacturacion = this.crearOpcionesMesesFacturacion();
+    this.periodosFacturacion = crearOpcionesPeriodo();
     this.actualizarValidacionesCuotas();
 
     this.volverARecurrentes = this.route.snapshot.queryParamMap?.get('volver') === 'recurrentes';
@@ -494,35 +495,6 @@ export class TransaccionComponent implements OnInit {
     };
   }
 
-  /**
-   * Un año hacia atrás y uno hacia adelante: una compra de fines de diciembre se factura en enero
-   * del año siguiente, y en enero todavía se registran movimientos de diciembre.
-   */
-  private crearOpcionesMesesFacturacion(): Array<{ etiqueta: string; valor: string }> {
-    const hoy = new Date();
-
-    return Array.from({ length: 25 }, (_, indice) =>
-      this.crearOpcionPeriodo(new Date(hoy.getFullYear(), hoy.getMonth() - 12 + indice, 1)));
-  }
-
-  private crearOpcionPeriodo(fecha: Date): { etiqueta: string; valor: string } {
-    const mes = new Intl.DateTimeFormat('es-ES', { month: 'long' }).format(fecha);
-
-    return {
-      etiqueta: `${mes.charAt(0).toUpperCase()}${mes.slice(1)} ${fecha.getFullYear()}`,
-      valor: `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}`,
-    };
-  }
-
-  /** Al editar una transacción fuera del rango, su período tiene que seguir siendo una opción. */
-  private asegurarOpcionPeriodo(periodo: string): void {
-    if (this.periodosFacturacion.some(opcion => opcion.valor === periodo)) return;
-
-    const [anio, mes] = periodo.split('-').map(Number);
-    this.periodosFacturacion = [...this.periodosFacturacion, this.crearOpcionPeriodo(new Date(anio, mes - 1, 1))]
-      .sort((a, b) => a.valor.localeCompare(b.valor));
-  }
-
   private obtenerPeriodoFacturacionActual(): string {
     const hoy = new Date();
     return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
@@ -533,7 +505,7 @@ export class TransaccionComponent implements OnInit {
     this.montoOriginal = Number(transaccion.monto) || 0;
     const periodoFacturacion = transaccion.periodoFacturacion ?? this.obtenerPeriodoFacturacionActual();
     const esCompraCuotas = transaccion.totalCuotas != null || transaccion.cuotaActual != null;
-    this.asegurarOpcionPeriodo(periodoFacturacion);
+    this.periodosFacturacion = asegurarOpcionPeriodo(this.periodosFacturacion, periodoFacturacion);
 
     this.transaccionForm.patchValue({
       tipo: transaccion.tipo,
