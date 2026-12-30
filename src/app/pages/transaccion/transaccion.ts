@@ -494,19 +494,33 @@ export class TransaccionComponent implements OnInit {
     };
   }
 
+  /**
+   * Un año hacia atrás y uno hacia adelante: una compra de fines de diciembre se factura en enero
+   * del año siguiente, y en enero todavía se registran movimientos de diciembre.
+   */
   private crearOpcionesMesesFacturacion(): Array<{ etiqueta: string; valor: string }> {
-    const anioActual = new Date().getFullYear();
+    const hoy = new Date();
 
-    return Array.from({ length: 12 }).map((_, indice) => {
-      const fecha = new Date(anioActual, indice, 1);
-      const etiqueta = new Intl.DateTimeFormat('es-ES', { month: 'long' }).format(fecha);
-      const valor = `${anioActual}-${String(indice + 1).padStart(2, '0')}`;
+    return Array.from({ length: 25 }, (_, indice) =>
+      this.crearOpcionPeriodo(new Date(hoy.getFullYear(), hoy.getMonth() - 12 + indice, 1)));
+  }
 
-      return {
-        etiqueta: etiqueta.charAt(0).toUpperCase() + etiqueta.slice(1),
-        valor,
-      };
-    });
+  private crearOpcionPeriodo(fecha: Date): { etiqueta: string; valor: string } {
+    const mes = new Intl.DateTimeFormat('es-ES', { month: 'long' }).format(fecha);
+
+    return {
+      etiqueta: `${mes.charAt(0).toUpperCase()}${mes.slice(1)} ${fecha.getFullYear()}`,
+      valor: `${fecha.getFullYear()}-${String(fecha.getMonth() + 1).padStart(2, '0')}`,
+    };
+  }
+
+  /** Al editar una transacción fuera del rango, su período tiene que seguir siendo una opción. */
+  private asegurarOpcionPeriodo(periodo: string): void {
+    if (this.periodosFacturacion.some(opcion => opcion.valor === periodo)) return;
+
+    const [anio, mes] = periodo.split('-').map(Number);
+    this.periodosFacturacion = [...this.periodosFacturacion, this.crearOpcionPeriodo(new Date(anio, mes - 1, 1))]
+      .sort((a, b) => a.valor.localeCompare(b.valor));
   }
 
   private obtenerPeriodoFacturacionActual(): string {
@@ -519,6 +533,7 @@ export class TransaccionComponent implements OnInit {
     this.montoOriginal = Number(transaccion.monto) || 0;
     const periodoFacturacion = transaccion.periodoFacturacion ?? this.obtenerPeriodoFacturacionActual();
     const esCompraCuotas = transaccion.totalCuotas != null || transaccion.cuotaActual != null;
+    this.asegurarOpcionPeriodo(periodoFacturacion);
 
     this.transaccionForm.patchValue({
       tipo: transaccion.tipo,
