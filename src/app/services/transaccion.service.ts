@@ -140,8 +140,6 @@ export class TransaccionService {
       return params;
     }
 
-    const anioActual = new Date().getFullYear();
-
     if (filtros.tipo && filtros.tipo !== 'TODOS') {
       params = params.set('tipo', filtros.tipo);
     }
@@ -156,7 +154,7 @@ export class TransaccionService {
       params = params.set('q', busqueda);
     }
     if (filtros.mesFacturacion && filtros.mesFacturacion !== 'TODOS' && filtros.modoBusqueda === 'PERIODO_FACTURACION') {
-      params = params.set('periodoFacturacion', `${anioActual}-${filtros.mesFacturacion}`);
+      params = params.set('periodoFacturacion', filtros.mesFacturacion);
     }
     if (filtros.modoBusqueda === 'FECHA_TRANSACCION') {
       const {desde, hasta} = this.resolverRangoFechas(filtros);

@@ -71,6 +71,36 @@ describe('Transaccion', () => {
     fixture.detectChanges();
   });
 
+  describe('periodos de facturación', () => {
+    afterEach(() => {
+      jasmine.clock().uninstall();
+      history.replaceState(null, '');
+    });
+
+    const crearEn = (fecha: Date) => {
+      jasmine.clock().install();
+      jasmine.clock().mockDate(fecha);
+      crearComponente(cuentas, categorias);
+      return component.periodosFacturacion.map(p => p.valor);
+    };
+
+    it('en diciembre permite elegir enero del año siguiente', () => {
+      expect(crearEn(new Date(2026, 11, 30))).toContain('2027-01');
+      expect(component.periodosFacturacion.find(p => p.valor === '2027-01')?.etiqueta).toBe('Enero 2027');
+      expect(component.transaccionForm.get('periodoFacturacion')?.value).toBe('2026-12');
+    });
+
+    it('en enero permite elegir diciembre del año anterior', () => {
+      expect(crearEn(new Date(2027, 0, 5))).toContain('2026-12');
+    });
+
+    it('agrega el período de la transacción editada si queda fuera del rango', () => {
+      history.replaceState({ transaccion: { tipo: 'EGRESO', fecha: '2024-03-10', periodoFacturacion: '2024-03', monto: 1000 } }, '');
+      expect(crearEn(new Date(2026, 11, 30))[0]).toBe('2024-03');
+      expect(component.transaccionForm.get('periodoFacturacion')?.value).toBe('2024-03');
+    });
+  });
+
   it('exige nombre al marcar recurrente y acepta texto libre', () => {
     component.transaccionForm.patchValue({esRecurrente: true, nombreRecurrente: '   '});
     expect(component.transaccionForm.get('nombreRecurrente')?.invalid).toBeTrue();

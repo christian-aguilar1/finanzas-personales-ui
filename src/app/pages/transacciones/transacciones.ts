@@ -17,6 +17,7 @@ import {CategoriaService} from '../../services/categoria.service';
 import {CuentaService} from '../../services/cuenta.service';
 import {TransaccionService} from '../../services/transaccion.service';
 import {FiltroService} from '../../services/filtro.service';
+import {OpcionPeriodo, asegurarOpcionPeriodo, crearOpcionesPeriodo} from '../../shared/periodos-facturacion';
 import {MatTableModule, MatTableDataSource} from '@angular/material/table';
 import {MatIconModule} from '@angular/material/icon';
 import {MatButtonModule} from '@angular/material/button';
@@ -75,20 +76,9 @@ export class TransaccionesComponent implements OnInit {
     {valor: 'MES_ACTUAL', etiqueta: 'Mes actual'},
   ];
 
-  readonly mesesFacturacionDisponibles: Array<{ valor: string; etiqueta: string }> = [
+  mesesFacturacionDisponibles: OpcionPeriodo[] = [
     {valor: 'TODOS', etiqueta: 'Todos los meses'},
-    {valor: '01', etiqueta: 'Enero'},
-    {valor: '02', etiqueta: 'Febrero'},
-    {valor: '03', etiqueta: 'Marzo'},
-    {valor: '04', etiqueta: 'Abril'},
-    {valor: '05', etiqueta: 'Mayo'},
-    {valor: '06', etiqueta: 'Junio'},
-    {valor: '07', etiqueta: 'Julio'},
-    {valor: '08', etiqueta: 'Agosto'},
-    {valor: '09', etiqueta: 'Septiembre'},
-    {valor: '10', etiqueta: 'Octubre'},
-    {valor: '11', etiqueta: 'Noviembre'},
-    {valor: '12', etiqueta: 'Diciembre'},
+    ...crearOpcionesPeriodo(),
   ];
 
   constructor(
@@ -116,12 +106,38 @@ export class TransaccionesComponent implements OnInit {
       // Se fusionan con los defaults: un objeto guardado por una versión anterior
       // puede venir incompleto y dejar filtros en undefined.
       this.filtros = {...this.crearFiltrosPorDefecto(), ...filtrosGuardados.filtros};
+      this.restaurarMesFacturacion();
       this.sortState = filtrosGuardados.sort;
       this.modoBusqueda = filtrosGuardados.modoBusqueda ?? this.modoBusqueda;
       this.filtros.modoBusqueda = this.modoBusqueda;
       this.terminoBusqueda = typeof this.filtros.busqueda === 'string' ? this.filtros.busqueda : '';
     }
     this.cargarDatosIniciales();
+  }
+
+  /**
+   * Las versiones anteriores guardaban solo el mes (`12`): se lee como su ocurrencia más
+   * reciente. Sin esto el selector quedaría en blanco y el backend rechazaría el período.
+   */
+  private restaurarMesFacturacion(): void {
+    const guardado = this.filtros.mesFacturacion;
+    if (!guardado || guardado === 'TODOS') return;
+
+    let periodo = guardado;
+    if (/^(0[1-9]|1[0-2])$/.test(guardado)) {
+      const hoy = new Date();
+      const anio = Number(guardado) > hoy.getMonth() + 1 ? hoy.getFullYear() - 1 : hoy.getFullYear();
+      periodo = `${anio}-${guardado}`;
+    }
+
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) {
+      this.filtros.mesFacturacion = 'TODOS';
+      return;
+    }
+
+    this.filtros.mesFacturacion = periodo;
+    const [todos, ...meses] = this.mesesFacturacionDisponibles;
+    this.mesesFacturacionDisponibles = [todos, ...asegurarOpcionPeriodo(meses, periodo)];
   }
 
   /**

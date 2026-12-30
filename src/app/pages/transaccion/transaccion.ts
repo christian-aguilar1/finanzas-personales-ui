@@ -1,4 +1,5 @@
 import { MontoInputDirective } from '../../shared/monto-input.directive';
+import { asegurarOpcionPeriodo, crearOpcionesPeriodo } from '../../shared/periodos-facturacion';
 import { ComercioService } from '../../services/comercio.service';
 import { Comercio } from '../../models/comercio.model';
 import {AutoComplete} from 'primeng/autocomplete';
@@ -90,7 +91,7 @@ export class TransaccionComponent implements OnInit {
   }
 
   ngOnInit() {
-    this.periodosFacturacion = this.crearOpcionesMesesFacturacion();
+    this.periodosFacturacion = crearOpcionesPeriodo();
     this.actualizarValidacionesCuotas();
 
     this.volverARecurrentes = this.route.snapshot.queryParamMap?.get('volver') === 'recurrentes';
@@ -494,21 +495,6 @@ export class TransaccionComponent implements OnInit {
     };
   }
 
-  private crearOpcionesMesesFacturacion(): Array<{ etiqueta: string; valor: string }> {
-    const anioActual = new Date().getFullYear();
-
-    return Array.from({ length: 12 }).map((_, indice) => {
-      const fecha = new Date(anioActual, indice, 1);
-      const etiqueta = new Intl.DateTimeFormat('es-ES', { month: 'long' }).format(fecha);
-      const valor = `${anioActual}-${String(indice + 1).padStart(2, '0')}`;
-
-      return {
-        etiqueta: etiqueta.charAt(0).toUpperCase() + etiqueta.slice(1),
-        valor,
-      };
-    });
-  }
-
   private obtenerPeriodoFacturacionActual(): string {
     const hoy = new Date();
     return `${hoy.getFullYear()}-${String(hoy.getMonth() + 1).padStart(2, '0')}`;
@@ -519,6 +505,7 @@ export class TransaccionComponent implements OnInit {
     this.montoOriginal = Number(transaccion.monto) || 0;
     const periodoFacturacion = transaccion.periodoFacturacion ?? this.obtenerPeriodoFacturacionActual();
     const esCompraCuotas = transaccion.totalCuotas != null || transaccion.cuotaActual != null;
+    this.periodosFacturacion = asegurarOpcionPeriodo(this.periodosFacturacion, periodoFacturacion);
 
     this.transaccionForm.patchValue({
       tipo: transaccion.tipo,
