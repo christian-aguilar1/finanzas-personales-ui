@@ -19,7 +19,8 @@
       <input
         type="text"
         class="input-busqueda"
-        placeholder="Buscar en cualquier columna..."
+        placeholder="Buscar por monto, descripción, categoría, cuenta o comercio"
+        aria-label="Buscar dentro de los filtros aplicados"
         [(ngModel)]="terminoBusqueda"
         (ngModelChange)="aplicarBusqueda()"
       />

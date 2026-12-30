@@ -1,5 +1,5 @@
 import {By} from '@angular/platform-browser';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ComponentFixture, TestBed, fakeAsync, tick } from '@angular/core/testing';
 import { of, throwError } from 'rxjs';
 import { provideRouter } from '@angular/router';
 import { TransaccionService } from '../../services/transaccion.service';
@@ -46,10 +46,7 @@ describe('TransaccionesComponent', () => {
           resultado = resultado.filter(t => t.tipo === filtros.tipo);
         }
         if (filtros.mesFacturacion && filtros.mesFacturacion !== 'TODOS') {
-          resultado = resultado.filter(t => {
-            const mes = t.periodoFacturacion ? t.periodoFacturacion.split('-')[1] : '';
-            return mes === filtros.mesFacturacion;
-          });
+          resultado = resultado.filter(t => t.periodoFacturacion === filtros.mesFacturacion);
         }
         if (filtros.modoFecha === 'RANGO' && filtros.fechaDesde && filtros.fechaHasta) {
           resultado = resultado.filter(t => t.fecha >= filtros.fechaDesde! && t.fecha <= filtros.fechaHasta!);
@@ -148,7 +145,7 @@ describe('TransaccionesComponent', () => {
       transaccionServiceSpy.obtenerTransacciones.and.returnValue(of(crearPaginaMock([])));
 
       await reiniciarConFiltro({
-        filtros: { tipo: 'EGRESO', mesFacturacion: '03' },
+        filtros: { tipo: 'EGRESO', mesFacturacion: '2026-03' },
         modoBusqueda: 'PERIODO_FACTURACION',
       });
 
@@ -156,7 +153,41 @@ describe('TransaccionesComponent', () => {
 
       expect(filtrosEnviados).toBeTruthy();
       expect(filtrosEnviados?.tipo).toBe('EGRESO');
-      expect(filtrosEnviados?.mesFacturacion).toBe('03');
+      expect(filtrosEnviados?.mesFacturacion).toBe('2026-03');
+    });
+
+    describe('mes de facturación con año', () => {
+      afterEach(() => jasmine.clock().uninstall());
+
+      const entrarEn = async (fecha: Date, mesFacturacion: string) => {
+        transaccionServiceSpy.obtenerTransacciones.and.returnValue(of(crearPaginaMock([])));
+        jasmine.clock().install();
+        jasmine.clock().mockDate(fecha);
+        await reiniciarConFiltro({ filtros: { mesFacturacion }, modoBusqueda: 'PERIODO_FACTURACION' });
+        return transaccionServiceSpy.obtenerTransacciones.calls.mostRecent().args[2]?.mesFacturacion;
+      };
+      const opciones = () => component.mesesFacturacionDisponibles.map(m => m.valor);
+
+      it('en enero lee un diciembre guardado sin año como el del año anterior', async () => {
+        expect(await entrarEn(new Date(2027, 0, 5), '12')).toBe('2026-12');
+        expect(opciones()).toContain('2026-12');
+      });
+
+      it('en diciembre ofrece enero del año actual y del siguiente por separado', async () => {
+        expect(await entrarEn(new Date(2026, 11, 30), '2027-01')).toBe('2027-01');
+        expect(opciones()[0]).toBe('TODOS');
+        expect(opciones()).toContain('2026-01');
+        expect(component.mesesFacturacionDisponibles.find(m => m.valor === '2027-01')?.etiqueta).toBe('Enero 2027');
+      });
+
+      it('mantiene seleccionable un período guardado fuera del rango', async () => {
+        expect(await entrarEn(new Date(2026, 11, 30), '2024-03')).toBe('2024-03');
+        expect(opciones().slice(0, 2)).toEqual(['TODOS', '2024-03']);
+      });
+
+      it('descarta un mes guardado inválido', async () => {
+        expect(await entrarEn(new Date(2026, 11, 30), 'xx')).toBe('TODOS');
+      });
     });
 
     it('muestra la tabla ya filtrada al entrar a la vista', async () => {
@@ -170,6 +201,15 @@ describe('TransaccionesComponent', () => {
 
       expect(component.transaccionesFiltradas.length).toBe(1);
       expect(component.transaccionesFiltradas[0].id).toBe(2);
+    });
+
+    it('restaura la búsqueda guardada en el buscador y la manda al backend', async () => {
+      transaccionServiceSpy.obtenerTransacciones.and.returnValue(of(crearPaginaMock([])));
+
+      await reiniciarConFiltro({ filtros: { busqueda: 'sup' }, modoBusqueda: 'PERIODO_FACTURACION' });
+
+      expect(component.terminoBusqueda).toBe('sup');
+      expect(transaccionServiceSpy.obtenerTransacciones.calls.mostRecent().args[2]?.busqueda).toBe('sup');
     });
 
     it('respeta el modo de búsqueda guardado', async () => {
@@ -210,6 +250,48 @@ describe('TransaccionesComponent', () => {
     });
   });
 
+  it('busca en el backend dentro de los filtros aplicados, desde la primera página', fakeAsync(() => {
+    component.filtros.cuentaId = 34;
+    component.paginaActual = 3;
+    transaccionServiceSpy.obtenerTransacciones.calls.reset();
+
+    component.terminoBusqueda = 'ag';
+    component.aplicarBusqueda();
+    component.terminoBusqueda = 'agua';
+    component.aplicarBusqueda();
+    tick(400);
+
+    expect(transaccionServiceSpy.obtenerTransacciones).toHaveBeenCalledTimes(1);
+    expect(transaccionServiceSpy.obtenerTransacciones).toHaveBeenCalledWith(
+      0, 10, jasmine.objectContaining({ cuentaId: 34, busqueda: 'agua' }), undefined,
+    );
+    expect(component.paginaActual).toBe(1);
+  }));
+
+  it('guarda la búsqueda con los filtros para conservarla al cambiar de vista', fakeAsync(() => {
+    const filtroService = TestBed.inject(FiltroService);
+    spyOn(filtroService, 'guardarFiltros');
+
+    component.terminoBusqueda = ' sup ';
+    component.aplicarBusqueda();
+    tick(400);
+
+    expect(filtroService.guardarFiltros).toHaveBeenCalledWith(
+      jasmine.objectContaining({ busqueda: 'sup' }), jasmine.anything(), null,
+    );
+  }));
+
+  it('mantiene la búsqueda al cambiar de página y la borra al limpiar filtros', () => {
+    component.terminoBusqueda = 'agua';
+    component.totalPaginasBackend = 2;
+    component.cambiarPagina(2);
+    expect(transaccionServiceSpy.obtenerTransacciones.calls.mostRecent().args[2]?.busqueda).toBe('agua');
+
+    component.limpiarFiltros();
+    expect(component.terminoBusqueda).toBe('');
+    expect(transaccionServiceSpy.obtenerTransacciones.calls.mostRecent().args[2]?.busqueda).toBeNull();
+  });
+
   it('debe filtrar por tipo desde la primera página', () => {
     const transaccionesMock: Transaccion[] = Array.from({ length: 10 }, (_, index): Transaccion => ({
       id: index + 1,
@@ -239,7 +321,7 @@ describe('TransaccionesComponent', () => {
 
     component.ngOnInit();
     component.modoBusqueda = 'PERIODO_FACTURACION';
-    component.filtros.mesFacturacion = '01';
+    component.filtros.mesFacturacion = '2026-01';
     component.aplicarFiltros();
 
     expect(component.transaccionesFiltradas.length).toBe(1);

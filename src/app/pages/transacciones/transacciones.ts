@@ -4,8 +4,8 @@ import {takeUntilDestroyed} from '@angular/core/rxjs-interop';
 import {CambiosFinancierosService} from '../../services/cambios-financieros.service';
 import {FormsModule} from '@angular/forms';
 import {Router, RouterLink} from '@angular/router';
-import {forkJoin, of} from 'rxjs';
-import {catchError} from 'rxjs/operators';
+import {Subject, forkJoin, of} from 'rxjs';
+import {catchError, debounceTime} from 'rxjs/operators';
 import {Categoria} from '../../models/categoria.model';
 import {Cuenta} from '../../models/cuenta.model';
 import {
@@ -17,6 +17,7 @@ import {CategoriaService} from '../../services/categoria.service';
 import {CuentaService} from '../../services/cuenta.service';
 import {TransaccionService} from '../../services/transaccion.service';
 import {FiltroService} from '../../services/filtro.service';
+import {OpcionPeriodo, asegurarOpcionPeriodo, crearOpcionesPeriodo} from '../../shared/periodos-facturacion';
 import {MatTableModule, MatTableDataSource} from '@angular/material/table';
 import {MatIconModule} from '@angular/material/icon';
 import {MatButtonModule} from '@angular/material/button';
@@ -59,11 +60,11 @@ export class TransaccionesComponent implements OnInit {
   paginaActual = 1;
   registrosPorPagina = 10;
   opcionesRegistrosPorPagina = [10, 50, 100];
-  transaccionesTotales: Transaccion[] = [];
   terminoBusqueda = '';
   totalPaginasBackend = 1;
 
   private transacciones: Transaccion[] = [];
+  private readonly busqueda$ = new Subject<string>();
   private paginasEnCache: Map<number, Transaccion[]> = new Map();
 
   filtros: FiltroTransacciones = this.crearFiltrosPorDefecto();
@@ -75,20 +76,9 @@ export class TransaccionesComponent implements OnInit {
     {valor: 'MES_ACTUAL', etiqueta: 'Mes actual'},
   ];
 
-  readonly mesesFacturacionDisponibles: Array<{ valor: string; etiqueta: string }> = [
+  mesesFacturacionDisponibles: OpcionPeriodo[] = [
     {valor: 'TODOS', etiqueta: 'Todos los meses'},
-    {valor: '01', etiqueta: 'Enero'},
-    {valor: '02', etiqueta: 'Febrero'},
-    {valor: '03', etiqueta: 'Marzo'},
-    {valor: '04', etiqueta: 'Abril'},
-    {valor: '05', etiqueta: 'Mayo'},
-    {valor: '06', etiqueta: 'Junio'},
-    {valor: '07', etiqueta: 'Julio'},
-    {valor: '08', etiqueta: 'Agosto'},
-    {valor: '09', etiqueta: 'Septiembre'},
-    {valor: '10', etiqueta: 'Octubre'},
-    {valor: '11', etiqueta: 'Noviembre'},
-    {valor: '12', etiqueta: 'Diciembre'},
+    ...crearOpcionesPeriodo(),
   ];
 
   constructor(
@@ -104,6 +94,10 @@ export class TransaccionesComponent implements OnInit {
         this.paginaActual = 1;
         this.cargarDatosIniciales();
       });
+
+    // Una consulta por pausa al escribir, no una por tecla.
+    this.busqueda$.pipe(debounceTime(350), takeUntilDestroyed())
+      .subscribe(() => this.aplicarFiltros());
   }
 
   ngOnInit(): void {
@@ -112,11 +106,38 @@ export class TransaccionesComponent implements OnInit {
       // Se fusionan con los defaults: un objeto guardado por una versión anterior
       // puede venir incompleto y dejar filtros en undefined.
       this.filtros = {...this.crearFiltrosPorDefecto(), ...filtrosGuardados.filtros};
+      this.restaurarMesFacturacion();
       this.sortState = filtrosGuardados.sort;
       this.modoBusqueda = filtrosGuardados.modoBusqueda ?? this.modoBusqueda;
       this.filtros.modoBusqueda = this.modoBusqueda;
+      this.terminoBusqueda = typeof this.filtros.busqueda === 'string' ? this.filtros.busqueda : '';
     }
     this.cargarDatosIniciales();
+  }
+
+  /**
+   * Las versiones anteriores guardaban solo el mes (`12`): se lee como su ocurrencia más
+   * reciente. Sin esto el selector quedaría en blanco y el backend rechazaría el período.
+   */
+  private restaurarMesFacturacion(): void {
+    const guardado = this.filtros.mesFacturacion;
+    if (!guardado || guardado === 'TODOS') return;
+
+    let periodo = guardado;
+    if (/^(0[1-9]|1[0-2])$/.test(guardado)) {
+      const hoy = new Date();
+      const anio = Number(guardado) > hoy.getMonth() + 1 ? hoy.getFullYear() - 1 : hoy.getFullYear();
+      periodo = `${anio}-${guardado}`;
+    }
+
+    if (!/^\d{4}-(0[1-9]|1[0-2])$/.test(periodo)) {
+      this.filtros.mesFacturacion = 'TODOS';
+      return;
+    }
+
+    this.filtros.mesFacturacion = periodo;
+    const [todos, ...meses] = this.mesesFacturacionDisponibles;
+    this.mesesFacturacionDisponibles = [todos, ...asegurarOpcionPeriodo(meses, periodo)];
   }
 
   /**
@@ -135,6 +156,7 @@ export class TransaccionesComponent implements OnInit {
       tipo: this.filtros.tipo,
       cuentaId: this.filtros.cuentaId,
       categoriaId: this.filtros.categoriaId,
+      busqueda: this.terminoBusqueda.trim() || null,
     };
   }
 
@@ -154,7 +176,6 @@ export class TransaccionesComponent implements OnInit {
       const paginaInicial = transacciones;
       this.transacciones = paginaInicial.transacciones;
       this.transaccionesFiltradas = paginaInicial.transacciones;
-      this.transaccionesTotales = paginaInicial.transacciones;
       this.totalPaginasBackend = paginaInicial.paginacion.totalPages;
       this.paginasEnCache.set(0, paginaInicial.transacciones);
       this.actualizarDataSource();
@@ -180,12 +201,15 @@ export class TransaccionesComponent implements OnInit {
       tipo: 'TODOS',
       cuentaId: null,
       categoriaId: null,
+      busqueda: null,
     };
   }
 
   aplicarFiltros(): void {
     this.filtrando = true;
 
+    // La búsqueda se guarda con los filtros para que siga ahí al volver a la vista.
+    this.filtros.busqueda = this.terminoBusqueda.trim() || null;
     this.filtroService.guardarFiltros(this.filtros, this.modoBusqueda, this.sortState);
 
     // Reiniciar caché y paginación
@@ -204,7 +228,6 @@ export class TransaccionesComponent implements OnInit {
         this.paginasEnCache.set(0, respuesta.transacciones);
 
         this.transaccionesFiltradas = this.transacciones;
-        this.transaccionesTotales = this.transacciones;
         this.actualizarDataSource();
         this.cargandoTransacciones = false;
         this.filtrando = false;
@@ -212,7 +235,6 @@ export class TransaccionesComponent implements OnInit {
       error: () => {
         this.transacciones = [];
         this.transaccionesFiltradas = [];
-        this.transaccionesTotales = [];
         this.actualizarDataSource();
         this.cargandoTransacciones = false;
         this.filtrando = false;
@@ -308,31 +330,12 @@ export class TransaccionesComponent implements OnInit {
     this.aplicarFiltros();
   }
 
+  /**
+   * La búsqueda va al backend junto con los filtros activos: así encuentra coincidencias
+   * en todas las páginas del resultado y no solo en la que está a la vista.
+   */
   aplicarBusqueda(): void {
-    if (!this.terminoBusqueda.trim()) {
-      this.transaccionesTotales = this.transaccionesFiltradas;
-    } else {
-      const termino = this.terminoBusqueda.toLowerCase().trim();
-      this.transaccionesTotales = this.transaccionesFiltradas.filter((transaccion) => {
-        const monto = transaccion.monto.toString();
-        const tipo = transaccion.tipo.toLowerCase();
-        const fecha = new Date(transaccion.fecha).toLocaleDateString('es-ES');
-        const cuenta = this.obtenerNombreCuenta(transaccion).toLowerCase();
-        const categoria = this.obtenerNombreCategoria(transaccion).toLowerCase();
-        const mes = this.obtenerMesPeriodoFacturacion(transaccion).toLowerCase();
-        const cuotas = this.obtenerTextoCuotas(transaccion);
-
-        return (
-          monto.includes(termino) ||
-          tipo.includes(termino) ||
-          fecha.includes(termino) ||
-          cuenta.includes(termino) ||
-          categoria.includes(termino) ||
-          mes.includes(termino) ||
-          cuotas.includes(termino)
-        );
-      });
-    }
+    this.busqueda$.next(this.terminoBusqueda.trim());
   }
 
   onModoFechaChange(): void {

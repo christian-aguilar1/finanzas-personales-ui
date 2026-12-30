@@ -91,10 +91,13 @@ export interface FiltroTransacciones {
   periodo: PeriodoFiltro;
   fechaDesde: string | null;
   fechaHasta: string | null;
+  /** `yyyy-MM`, o `TODOS`. */
   mesFacturacion: string | null;
   tipo: 'TODOS' | TipoTransaccion;
   cuentaId: number | null;
   categoriaId: number | null;
+  /** Texto libre que el backend busca dentro de los demás filtros; se guarda con ellos. */
+  busqueda?: string | null;
 }
 
 export interface ProyeccionCategoria {
